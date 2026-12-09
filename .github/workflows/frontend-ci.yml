@@ -40,7 +40,6 @@ jobs:
       - name: Install dependencies (reproducible, from committed lockfile)
         run: npm ci
 
-      # Runs before Build: the ESLint config does not ignore the generated dist/.
       - name: Lint
         run: npm run lint
 

@@ -5,24 +5,33 @@ export function DailyBriefingSkeleton() {
   return (
     <div role="status" aria-busy="true" aria-live="polite" className="motion-safe:animate-pulse">
       <span className="sr-only">Loading today&apos;s briefing…</span>
-      <div aria-hidden="true" className="space-y-6">
-        <div className="overflow-hidden rounded-lg border border-divider bg-surface lg:grid lg:grid-cols-12">
-          <div className="aspect-[16/9] bg-divider lg:col-span-5 lg:aspect-auto lg:min-h-72" />
-          <div className="space-y-3 p-5 sm:p-8 lg:col-span-7">
-            <div className="h-3 w-32 rounded bg-divider" />
+      <div aria-hidden="true" className="space-y-8">
+        <div className="overflow-hidden rounded-lg border border-divider bg-surface lg:grid lg:grid-cols-12 lg:grid-rows-[auto_1fr]">
+          <div className="min-h-[4.5rem] border-b border-divider bg-paper sm:min-h-[5rem] lg:col-span-5 lg:col-start-8 lg:row-start-1 lg:min-h-[8.5rem] lg:border-l" />
+          <div className="space-y-3 p-5 sm:p-8 lg:col-span-7 lg:col-start-1 lg:row-start-1 lg:row-span-2">
+            <div className="h-3 w-40 rounded bg-divider" />
             <div className="h-8 w-11/12 rounded bg-divider" />
             <div className="h-8 w-2/3 rounded bg-divider" />
+            <div className="pt-2 space-y-2">
+              <div className="h-4 w-full rounded bg-divider" />
+              <div className="h-4 w-5/6 rounded bg-divider" />
+              <div className="h-4 w-3/4 rounded bg-divider" />
+            </div>
+          </div>
+          <div className="space-y-3 border-t border-divider bg-paper/45 p-5 sm:p-6 lg:col-span-5 lg:col-start-8 lg:row-start-2 lg:border-t-0 lg:border-l">
+            <div className="h-3 w-28 rounded bg-divider" />
             <div className="h-4 w-full rounded bg-divider" />
-            <div className="h-4 w-5/6 rounded bg-divider" />
-            <div className="h-4 w-3/4 rounded bg-divider" />
+            <div className="h-4 w-4/5 rounded bg-divider" />
+            <div className="h-14 w-full rounded bg-divider/70" />
           </div>
         </div>
+
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
           {[1, 2].map(i => (
             <div key={i} className="overflow-hidden rounded-lg border border-divider bg-surface">
-              <div className="aspect-[2/1] bg-divider" />
-              <div className="space-y-3 p-5">
-                <div className="h-3 w-24 rounded bg-divider" />
+              <div className="min-h-[2.25rem] border-b border-divider bg-paper" />
+              <div className="space-y-3 p-5 sm:p-6">
+                <div className="h-3 w-28 rounded bg-divider" />
                 <div className="h-6 w-5/6 rounded bg-divider" />
                 <div className="h-4 w-full rounded bg-divider" />
                 <div className="h-4 w-2/3 rounded bg-divider" />
