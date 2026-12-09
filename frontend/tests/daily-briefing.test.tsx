@@ -24,8 +24,8 @@ const nowSeconds = () => Math.floor(Date.now() / 1000);
 function recentSummary(hash: string) {
   return summary(hash, { last_published_at: nowSeconds() - 2 * 3600 });
 }
-function recentDetail(hash: string, overrides = {}) {
-  return detail(hash, overrides, { last_published_at: nowSeconds() - 2 * 3600 });
+function recentDetail(hash: string, overrides = {}, eventOverrides = {}) {
+  return detail(hash, overrides, { last_published_at: nowSeconds() - 2 * 3600, ...eventOverrides });
 }
 
 function mockBriefing(hashes: string[], detailFor: (h: string) => unknown = h => recentDetail(h)) {
@@ -67,7 +67,9 @@ describe('DailyBriefing states', () => {
     expect(screen.queryByText(/Fewer stories are available today/)).not.toBeInTheDocument();
 
     const leadCard = within(lead.closest('article')!);
+    expect(leadCard.getByText('Lead story')).toBeInTheDocument();
     expect(leadCard.getByText('Grounded summary for e1.')).toBeInTheDocument();
+    expect(screen.getByText('Further developments')).toBeInTheDocument();
     expect(leadCard.getByText('Why it matters')).toBeInTheDocument();
     expect(leadCard.getByText('Significance of e1.')).toBeInTheDocument();
     expect(leadCard.getByText('Key development')).toBeInTheDocument();
@@ -88,6 +90,14 @@ describe('DailyBriefing states', () => {
     expect(screen.getAllByRole('article')).toHaveLength(2);
     expect(screen.getByRole('note')).toHaveTextContent('Fewer stories are available today');
     expect(within(screen.getByRole('note')).getByRole('link', { name: 'Browse all events' })).toHaveAttribute('href', '/events');
+  });
+
+  it('omits the supporting section separator when only one story qualifies', async () => {
+    mockBriefing(['e1']);
+    render(<DailyBriefing />);
+    await screen.findByRole('heading', { level: 2 });
+    expect(screen.getByText('1 story')).toBeInTheDocument();
+    expect(screen.queryByText('Further developments')).not.toBeInTheDocument();
   });
 
   it('shows an empty state linking to the events page', async () => {
@@ -196,6 +206,58 @@ describe('BriefingStoryCard', () => {
     const grid = screen.getAllByRole('article')[1].parentElement!;
     expect(grid.className).toMatch(/\bgrid-cols-1\b/);
     expect(grid.className).toMatch(/\bsm:grid-cols-2\b/);
+    expect(screen.getAllByText('Lead story')).toHaveLength(1);
+  });
+
+  it('displays both Critical and Developing status badges when both apply', () => {
+    const d = recentDetail('e1', {}, { severity: 'critical', freshness: 'developing' });
+    render(<BriefingStoryCard story={toBriefingStory(d.data)} position={1} />);
+    expect(screen.getByText('Critical')).toBeInTheDocument();
+    expect(screen.getByText('Developing')).toBeInTheDocument();
+    expect(screen.queryByText('Lead story')).not.toBeInTheDocument();
+  });
+
+  it('renders a minimal lead story with only populated sections and omits empty sidebar fields', () => {
+    const d = recentDetail('e1', {
+      brief: { summary: 'Concise lead summary.', why_it_matters: 'High-impact shift.', key_developments: [], key_entities: [], uncertainties: [], source_references: [] },
+    });
+    render(<BriefingStoryCard story={toBriefingStory(d.data)} lead position={1} />);
+
+    expect(screen.getByRole('heading', { level: 2, name: 'OpenAI ships GPT-6 reasoning model' })).toBeInTheDocument();
+    expect(screen.getByText('Concise lead summary.')).toBeInTheDocument();
+    expect(screen.getByText('Why it matters')).toBeInTheDocument();
+    expect(screen.getByText('High-impact shift.')).toBeInTheDocument();
+    for (const label of ['What changed', 'Key development', "What's uncertain", "Who's involved"]) {
+      expect(screen.queryByText(label)).not.toBeInTheDocument();
+    }
+    expect(screen.queryByText(/written before the latest reports/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /citation/ })).not.toBeInTheDocument();
+    expect(screen.getByTestId('story-visual-fallback')).toBeInTheDocument();
+  });
+
+  it('renders structured intelligence terms and values inside semantic definition lists', () => {
+    const d = recentDetail('e1');
+    const { container } = render(<BriefingStoryCard story={toBriefingStory(d.data)} lead position={1} />);
+    const dts = Array.from(container.querySelectorAll('dt'));
+    expect(dts.map(dt => dt.textContent)).toEqual([
+      'Why it matters',
+      'Key development',
+      "What's uncertain",
+      "Who's involved",
+    ]);
+    expect(dts.every(dt => dt.closest('dl') !== null)).toBe(true);
+    expect(screen.getByText('Significance of e1.')).toBeInTheDocument();
+    expect(screen.getByText('First development for e1.')).toBeInTheDocument();
+    expect(screen.getByText('Open question for e1.')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: "Who's involved" })).toHaveTextContent('Org e1');
+  });
+
+  it('keeps topics in accessible metadata without repeating them in supporting decorative visuals', () => {
+    const d = recentDetail('e1');
+    render(<BriefingStoryCard story={toBriefingStory(d.data)} position={2} />);
+    expect(screen.getByText('Machine Learning')).toBeInTheDocument();
+    expect(screen.getByTestId('story-visual-fallback')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByTestId('story-visual-fallback')).not.toHaveTextContent('Machine Learning');
   });
 });
 

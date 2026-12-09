@@ -13,8 +13,7 @@ Cloudflare-based AI news product. Architecture: `README.md`. Production releases
 ## Commands (no package.json at the repo root; run inside each directory)
 - `workers/`: `npm ci`, `npm run typecheck`, `npm test`, `npm run test:ledger`
 - `frontend/`: `npm ci`, `npm run lint`, `npm run typecheck`, `npm test` (`*.test.ts`),
-  `npm run test:ui` (`*.test.tsx`), `npm run build`. Run lint before build: `dist/` is not
-  excluded from linting.
+  `npm run test:ui` (`*.test.tsx`), `npm run build`.
 - Wrangler: `npx --yes wrangler@3.114.17` (the version pinned in both lockfiles).
 
 ## Rules

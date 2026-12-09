@@ -59,8 +59,7 @@ npm run typecheck
 npm test
 ```
 
-Frontend (Frontend CI runs these in this order; lint must come before build because generated
-output under `dist/` is not excluded from linting):
+Frontend (Frontend CI runs these in this order):
 
 ```bash
 cd frontend

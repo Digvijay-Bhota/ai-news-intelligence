@@ -81,8 +81,6 @@ Run these from `workers/`, where `wrangler.toml` is. `ai-news-db` resolves to th
    - `cd workers && npm ci && npm run typecheck && npm test`
    - `cd frontend && npm ci && npm run lint && npm run typecheck && npm test && npm run test:ui && npm run build`
 
-   Lint must run before build (generated output is linted otherwise).
-
 ## B. Migration procedure (writes)
 
 Only for migrations the read-only checks show are **missing**, approved for this release, in
