@@ -146,21 +146,47 @@ describe('input size and malformed content', () => {
   it('keeps parsing cost roughly linear in entry size for hostile shapes', async () => {
     // Date.now() advances during synchronous work in the Workers test pool;
     // performance.now() does not reliably, so it is not used here.
-    const timePerCall = async (xml: string): Promise<number> => {
-      for (let iterations = 1; ; iterations *= 2) {
-        await new Promise(resolve => setTimeout(resolve, 0)); // keep the test runner responsive
-        const started = Date.now();
-        for (let i = 0; i < iterations; i++) extractArticleImage(xml, policy);
-        const elapsed = Date.now() - started;
-        if (elapsed >= 20 || iterations >= 4096) return elapsed / iterations;
-      }
+    const measureBatch = (xml: string, iterations: number): number => {
+      const started = Date.now();
+      for (let i = 0; i < iterations; i++) extractArticleImage(xml, policy);
+      return Date.now() - started;
     };
-    const median3 = async (xml: string) =>
-      [await timePerCall(xml), await timePerCall(xml), await timePerCall(xml)].sort((a, b) => a - b)[1];
     const fill = (unit: string, size: number) => `<item>${unit.repeat(Math.floor((size - 13) / unit.length))}</item>`;
+
     for (const unit of ['<!--x-->', '<![CDATA[x]]><!--y-->', '<description> text ', '<media:credit> c ', '<media:group></media:content>']) {
-      const small = await median3(fill(unit, MAX_ARTICLE_RAW_CONTENT_LENGTH / 4));
-      const large = await median3(fill(unit, MAX_ARTICLE_RAW_CONTENT_LENGTH));
+      const smallXml = fill(unit, MAX_ARTICLE_RAW_CONTENT_LENGTH / 4);
+      const largeXml = fill(unit, MAX_ARTICLE_RAW_CONTENT_LENGTH);
+
+      // Warm up both sizes and verify the hostile input still yields null.
+      expect(extractArticleImage(smallXml, policy)).toBeNull();
+      expect(extractArticleImage(largeXml, policy)).toBeNull();
+
+      // Calibrate a fixed batch size where `large` requires >= 25ms on two
+      // independent probes (preventing a single scheduler stall from picking
+      // too few iterations), then run 4x as many calls of `small` so both
+      // batches perform comparable work when scaling is linear.
+      let largeIterations = 1;
+      while (largeIterations < 1024) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const minElapsed = Math.min(measureBatch(largeXml, largeIterations), measureBatch(largeXml, largeIterations));
+        if (minElapsed >= 25) break;
+        largeIterations *= 2;
+      }
+      const smallIterations = largeIterations * 4;
+
+      // Interleave 7 equal-work rounds and pick each size's second-fastest
+      // sample (`sort()[1]`). This reduces sensitivity to transient CI
+      // scheduling stalls, though independent selection does not rule out
+      // differing scheduling noise between the small and large sample sets.
+      const smallPerCall: number[] = [];
+      const largePerCall: number[] = [];
+      for (let round = 0; round < 7; round++) {
+        await new Promise(resolve => setTimeout(resolve, 0)); // keep the test runner responsive
+        smallPerCall.push(measureBatch(smallXml, smallIterations) / smallIterations);
+        largePerCall.push(measureBatch(largeXml, largeIterations) / largeIterations);
+      }
+      const small = smallPerCall.sort((a, b) => a - b)[1];
+      const large = largePerCall.sort((a, b) => a - b)[1];
       // 4x the input: about 4x the time when linear, about 16x when quadratic.
       expect(large / Math.max(small, 1e-3), unit).toBeLessThan(8);
     }
