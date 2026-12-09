@@ -174,9 +174,10 @@ describe('input size and malformed content', () => {
       }
       const smallIterations = largeIterations * 4;
 
-      // Interleave paired rounds and compare the second-fastest sample of 7:
-      // OS preemption under concurrent CI suites only adds positive latency,
-      // whereas a nonlinear parser cannot run faster than its true CPU cost.
+      // Interleave 7 equal-work rounds and pick each size's second-fastest
+      // sample (`sort()[1]`). This reduces sensitivity to transient CI
+      // scheduling stalls, though independent selection does not rule out
+      // differing scheduling noise between the small and large sample sets.
       const smallPerCall: number[] = [];
       const largePerCall: number[] = [];
       for (let round = 0; round < 7; round++) {
