@@ -6,7 +6,7 @@ import type { Env, ArticleRaw, EventBrief, EventBriefRow } from '../types';
 import { createDbClient } from '../db/client';
 import { generateEventBriefFromGemini } from './gemini';
 import { GeminiOutputValidationError } from './gemini-errors';
-import { attemptsMetadata, getModelRoute } from './model-router';
+import { attemptsMetadata, classifyTaskFailureOutcome, getModelRoute } from './model-router';
 import { runGeminiTaskWithEscalation } from './gemini-escalation';
 
 /**
@@ -159,6 +159,23 @@ export function validateEventBrief(
   data.source_references = deduplicatedRefs;
 }
 
+/**
+ * Parses and validates a persisted EventBrief JSON payload without throwing.
+ * Returns null when stored content is invalid JSON or fails EventBrief validation.
+ */
+export function parseStoredEventBrief(
+  content: string,
+  validArticleIds: Set<number>
+): EventBrief | null {
+  try {
+    const parsed: unknown = JSON.parse(content);
+    validateEventBrief(parsed, validArticleIds);
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 /** Another worker holds the generation lease for this event state; nothing failed. */
 export class EventBriefLeaseHeldError extends Error {
   constructor(eventId: number) {
@@ -269,26 +286,29 @@ export async function generateAndSaveEventBrief(
     );
     return savedBrief;
   } catch (error) {
-    const errorMsg = error instanceof Error ? error.message : 'Unknown error during event brief generation';
+    const { status, logLevel, errorMessage } = classifyTaskFailureOutcome(
+      error,
+      'Unknown error during event brief generation'
+    );
     // Bookkeeping failures must not skip releasing the lease below or mask the original error.
     if (aiJobId !== null) {
-      await db.createAiLog(aiJobId, errorMsg, 'error', attemptsMetadata('event_brief', error)).catch(() => {});
-      await db.updateAiJobStatus(aiJobId, 'failed', undefined, errorMsg).catch(() => {});
+      await db.createAiLog(aiJobId, errorMessage, logLevel, attemptsMetadata('event_brief', error)).catch(() => {});
+      await db.updateAiJobStatus(aiJobId, status, undefined, errorMessage).catch(() => {});
     }
 
-    // Record failure status in event_briefs for provenance/observability; this also
-    // moves the row out of 'generating', releasing the lease for a retry.
+    // Record failure/deferred status in event_briefs for provenance/observability; this also
+    // moves the row out of 'generating', releasing the lease for a retry without hiding prior completed versions.
     await db.saveEventBrief({
       event_id: event.id,
-      content: JSON.stringify({ error: errorMsg }),
+      content: JSON.stringify({ error: errorMessage }),
       article_fingerprint: fingerprint,
       article_ids: JSON.stringify(Array.from(validArticleIds)),
       source_count: distinctSources.size,
       article_count: articles.length,
       model: plannedModel,
       version: nextVersion,
-      status: 'failed',
-      error_message: errorMsg,
+      status,
+      error_message: errorMessage,
     }).catch(() => {});
 
     throw error;

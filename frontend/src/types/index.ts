@@ -116,6 +116,7 @@ export interface EventDetailResponse {
     intelligence: EventIntelligence;
     brief: EventBrief | null;
     brief_metadata: EventBriefMetadata | null;
+    latest_attempt?: EventBriefAttempt | null;
     narrative_delta?: NarrativeDelta | null;
     narrative_delta_metadata?: NarrativeDeltaMetadata | null;
     claim_comparisons?: ClaimComparison[];
@@ -147,9 +148,29 @@ export interface EventBrief {
   source_references: EventBriefSourceReference[];
 }
 
+export type EventBriefAttemptStatus = 'completed' | 'generating' | 'deferred' | 'failed';
+
+export type EventBriefFailureClass =
+  | 'quota_exhausted'
+  | 'rate_limited'
+  | 'model_unavailable'
+  | 'validation_error'
+  | 'upstream_error'
+  | 'generation_failed';
+
+export interface EventBriefAttempt {
+  version: number;
+  status: EventBriefAttemptStatus;
+  attempted_at: number;
+  article_fingerprint: string | null;
+  article_count: number;
+  source_count: number;
+  error_class: EventBriefFailureClass | null;
+}
+
 export interface EventBriefMetadata {
   version: number;
-  status: 'completed' | 'generating' | 'failed' | 'unavailable';
+  status: EventBriefAttemptStatus | 'unavailable';
   generated_at: number | null;
   model: string | null;
   article_fingerprint: string | null;
@@ -289,7 +310,7 @@ export interface NarrativeDelta {
 export interface NarrativeDeltaMetadata {
   previous_version: number;
   current_version: number;
-  status: 'completed' | 'generating' | 'failed' | 'unavailable';
+  status: 'completed' | 'generating' | 'deferred' | 'failed' | 'unavailable';
   model: string | null;
   generated_at: number | null;
   article_fingerprint: string | null;
@@ -310,7 +331,7 @@ export interface ClaimComparison {
 
 export interface ClaimComparisonMetadata {
   version: number;
-  status: 'completed' | 'generating' | 'failed' | 'unavailable';
+  status: 'completed' | 'generating' | 'deferred' | 'failed' | 'unavailable';
   model: string | null;
   generated_at: number | null;
   claim_count: number;

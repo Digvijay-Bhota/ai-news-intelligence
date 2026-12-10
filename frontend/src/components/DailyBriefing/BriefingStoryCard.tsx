@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import type { BriefingStory } from '../../lib/dailyBriefing';
+import { formatBriefTimestampUtc, getBriefUpdateNotice } from '../../lib/briefStatus';
 import { formatRelativeTime } from '../../lib/utils';
 import { ShareButton } from '../ShareButton';
 import { StoryVisual } from './StoryVisual';
@@ -77,11 +78,38 @@ function EntitiesList({ entities }: { entities: BriefingStory['entities'] }) {
   );
 }
 
-function StaleNotice() {
+function BriefNotice({ story }: { story: BriefingStory }) {
+  const notice = getBriefUpdateNotice(
+    story.latestAttempt,
+    story.briefOutdated,
+    story.unincorporatedArticleCount
+  );
+  if (!notice) return null;
+
+  const toneClasses =
+    notice.tone === 'failed'
+      ? 'border-amber-300/80 bg-amber-50/75 text-amber-950'
+      : notice.tone === 'deferred'
+        ? 'border-amber-200/80 bg-paper/90 text-charcoal'
+        : notice.tone === 'generating'
+          ? 'border-accent/35 bg-accent/5 text-charcoal'
+          : 'border-divider bg-paper/75 text-slate';
+
+  const details: string[] = [];
+  if (story.briefGeneratedAt) {
+    details.push(`Last summary ${formatBriefTimestampUtc(story.briefGeneratedAt)}`);
+  }
+  if (notice.unincorporatedArticleCount > 0) {
+    details.push(`${plural(notice.unincorporatedArticleCount, 'newer article')} not yet included`);
+  }
+
+  const showDetails = (notice.tone !== 'stale' || notice.unincorporatedArticleCount > 0) && details.length > 0;
+
   return (
-    <p className="rounded border border-divider bg-paper/75 px-3 py-2 font-sans text-xs leading-relaxed text-slate">
-      This summary was written before the latest reports; the full story lists every source.
-    </p>
+    <div role="status" className={`rounded border px-3 py-2 font-sans text-xs leading-relaxed ${toneClasses}`}>
+      <p className={notice.tone === 'stale' ? '' : 'font-medium'}>{notice.message}</p>
+      {showDetails && <p className="mt-1 text-[11px] text-slate">{details.join(' · ')}</p>}
+    </div>
   );
 }
 
@@ -208,8 +236,13 @@ export function BriefingStoryCard({ story, lead = false, position }: { story: Br
         : '';
 
   if (lead) {
+    const notice = getBriefUpdateNotice(
+      story.latestAttempt,
+      story.briefOutdated,
+      story.unincorporatedArticleCount
+    );
     const hasSidebarContent = Boolean(
-      story.change || story.uncertainty || story.entities.length > 0 || story.briefOutdated,
+      story.change || story.uncertainty || story.entities.length > 0 || notice,
     );
 
     return (
@@ -281,7 +314,7 @@ export function BriefingStoryCard({ story, lead = false, position }: { story: Br
                 <EntitiesList entities={story.entities} />
               </dl>
             )}
-            {story.briefOutdated && <StaleNotice />}
+            {notice && <BriefNotice story={story} />}
           </div>
         )}
 
@@ -290,6 +323,11 @@ export function BriefingStoryCard({ story, lead = false, position }: { story: Br
     );
   }
 
+  const secondaryNotice = getBriefUpdateNotice(
+    story.latestAttempt,
+    story.briefOutdated,
+    story.unincorporatedArticleCount
+  );
   const hasSupportingBrief = Boolean(
     story.whyItMatters || story.change || story.uncertainty || story.entities.length > 0,
   );
@@ -344,9 +382,9 @@ export function BriefingStoryCard({ story, lead = false, position }: { story: Br
           </dl>
         )}
 
-        {story.briefOutdated && (
+        {secondaryNotice && (
           <div className="mb-4">
-            <StaleNotice />
+            <BriefNotice story={story} />
           </div>
         )}
 

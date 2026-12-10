@@ -9,7 +9,7 @@ import type { Env, ArticleRaw, NarrativeDelta, EventNarrativeDeltaRow, EventBrie
 import { createDbClient } from '../db/client';
 import { generateNarrativeDeltaFromGemini } from './gemini';
 import { GeminiOutputValidationError } from './gemini-errors';
-import { attemptsMetadata, getModelRoute } from './model-router';
+import { attemptsMetadata, classifyTaskFailureOutcome, getModelRoute } from './model-router';
 import { runGeminiTaskWithEscalation } from './gemini-escalation';
 
 const VALID_CHANGE_TYPES = new Set(['refined', 'expanded', 'contradicted', 'retracted', 'uncertain']);
@@ -257,19 +257,22 @@ export async function generateAndSaveNarrativeDelta(
     );
     return savedDelta;
   } catch (error) {
-    const errorMsg = error instanceof Error ? error.message : 'Unknown error during narrative delta generation';
-    await db.createAiLog(aiJob.id, errorMsg, 'error', attemptsMetadata('narrative_delta', error));
-    await db.updateAiJobStatus(aiJob.id, 'failed', undefined, errorMsg);
+    const { status, logLevel, errorMessage } = classifyTaskFailureOutcome(
+      error,
+      'Unknown error during narrative delta generation'
+    );
+    await db.createAiLog(aiJob.id, errorMessage, logLevel, attemptsMetadata('narrative_delta', error)).catch(() => {});
+    await db.updateAiJobStatus(aiJob.id, status, undefined, errorMessage).catch(() => {});
 
     await db.saveNarrativeDelta({
       event_id: event.id,
       previous_version: previousBriefRow.version,
       current_version: currentBriefRow.version,
-      content: JSON.stringify({ error: errorMsg }),
+      content: JSON.stringify({ error: errorMessage }),
       article_fingerprint: currentBriefRow.article_fingerprint,
       model: plannedModel,
-      status: 'failed',
-      error_message: errorMsg,
+      status,
+      error_message: errorMessage,
     }).catch(() => {});
 
     // Non-fatal: narrative delta failure must NEVER fail the parent event brief

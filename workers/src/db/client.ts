@@ -1683,12 +1683,78 @@ export class DbClient {
   async getLatestEventBrief(eventId: number): Promise<EventBriefRow | null> {
     try {
       return await this.db
-        .prepare('SELECT * FROM event_briefs WHERE event_id = ?1 ORDER BY version DESC, id DESC LIMIT 1')
+        .prepare('SELECT * FROM event_briefs WHERE event_id = ?1 ORDER BY version DESC, updated_at DESC, id DESC LIMIT 1')
         .bind(eventId)
         .first<EventBriefRow>();
     } catch (_err) {
       // Table may not exist yet if migration pending
       return null;
+    }
+  }
+
+  async getLatestCompletedEventBrief(eventId: number): Promise<EventBriefRow | null> {
+    try {
+      return await this.db
+        .prepare(
+          "SELECT * FROM event_briefs WHERE event_id = ?1 AND status = 'completed' ORDER BY version DESC, updated_at DESC, id DESC LIMIT 1"
+        )
+        .bind(eventId)
+        .first<EventBriefRow>();
+    } catch (_err) {
+      // Table may not exist yet if migration pending
+      return null;
+    }
+  }
+
+  async getEventBriefState(eventId: number): Promise<{
+    latestAttempt: EventBriefRow | null;
+    latestCompleted: EventBriefRow | null;
+    completedCandidates: EventBriefRow[];
+  }> {
+    try {
+      type BriefStateRow = EventBriefRow & { row_kind: 'latest_attempt' | 'latest_completed' };
+      const { results } = await this.db
+        .prepare(
+          `SELECT 'latest_attempt' AS row_kind, id, event_id, content, article_fingerprint, article_ids, source_count, article_count, model, version, status, error_message, created_at, updated_at
+           FROM (
+             SELECT * FROM event_briefs
+             WHERE event_id = ?1
+             ORDER BY version DESC, updated_at DESC, id DESC
+             LIMIT 1
+           )
+           UNION ALL
+           SELECT 'latest_completed' AS row_kind, id, event_id, content, article_fingerprint, article_ids, source_count, article_count, model, version, status, error_message, created_at, updated_at
+           FROM (
+             SELECT * FROM event_briefs
+             WHERE event_id = ?1 AND status = 'completed'
+             ORDER BY version DESC, updated_at DESC, id DESC
+             LIMIT 10
+           )`
+        )
+        .bind(eventId)
+        .all<BriefStateRow>();
+
+      let latestAttempt: EventBriefRow | null = null;
+      const completedCandidates: EventBriefRow[] = [];
+      for (const row of results) {
+        const { row_kind, ...briefRow } = row;
+        if (row_kind === 'latest_attempt') {
+          latestAttempt = briefRow;
+        } else if (row_kind === 'latest_completed') {
+          completedCandidates.push(briefRow);
+        }
+      }
+      completedCandidates.sort(
+        (a, b) => (b.version - a.version) || (b.updated_at - a.updated_at) || (b.id - a.id)
+      );
+      return {
+        latestAttempt,
+        latestCompleted: completedCandidates[0] ?? null,
+        completedCandidates,
+      };
+    } catch (_err) {
+      // Table may not exist yet if migration pending
+      return { latestAttempt: null, latestCompleted: null, completedCandidates: [] };
     }
   }
 
@@ -1725,10 +1791,11 @@ export class DbClient {
            VALUES (?1, '{}', ?2, ?3, ?4, ?5, ?6, ?7, 'generating', NULL, ?8, ?8)
            ON CONFLICT(event_id, article_fingerprint) DO UPDATE SET
              status = 'generating',
+             error_message = NULL,
              updated_at = ?8,
              model = excluded.model,
              version = excluded.version
-           WHERE (event_briefs.status = 'failed')
+           WHERE (event_briefs.status IN ('failed', 'deferred'))
               OR (event_briefs.status = 'generating' AND event_briefs.updated_at < ?8 - ?9)
            RETURNING *`
         )
@@ -1849,10 +1916,11 @@ export class DbClient {
            VALUES (?1, ?2, ?3, '{}', ?4, ?5, 'generating', NULL, ?6, ?6)
            ON CONFLICT(event_id, previous_version, current_version) DO UPDATE SET
              status = 'generating',
+             error_message = NULL,
              updated_at = ?6,
              article_fingerprint = excluded.article_fingerprint,
              model = excluded.model
-           WHERE (event_narrative_deltas.status = 'failed')
+           WHERE (event_narrative_deltas.status IN ('failed', 'deferred'))
               OR (event_narrative_deltas.status = 'generating' AND event_narrative_deltas.updated_at < ?6 - ?7)
            RETURNING *`
         )
@@ -1965,10 +2033,11 @@ export class DbClient {
            VALUES (?1, ?2, '[]', ?3, ?4, 'generating', NULL, ?5, ?5)
            ON CONFLICT(event_id, version) DO UPDATE SET
              status = 'generating',
+             error_message = NULL,
              updated_at = ?5,
              article_fingerprint = excluded.article_fingerprint,
              model = excluded.model
-           WHERE (event_claim_comparisons.status = 'failed')
+           WHERE (event_claim_comparisons.status IN ('failed', 'deferred'))
               OR (event_claim_comparisons.status = 'generating' AND event_claim_comparisons.updated_at < ?5 - ?6)
            RETURNING *`
         )

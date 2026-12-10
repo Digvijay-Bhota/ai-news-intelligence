@@ -466,6 +466,26 @@ export interface EventBrief {
   source_references: EventBriefSourceReference[];
 }
 
+export type EventBriefAttemptStatus = 'completed' | 'generating' | 'deferred' | 'failed';
+
+export type EventBriefFailureClass =
+  | 'quota_exhausted'
+  | 'rate_limited'
+  | 'model_unavailable'
+  | 'validation_error'
+  | 'upstream_error'
+  | 'generation_failed';
+
+export interface EventBriefAttempt {
+  version: number;
+  status: EventBriefAttemptStatus;
+  attempted_at: number;
+  article_fingerprint: string | null;
+  article_count: number;
+  source_count: number;
+  error_class: EventBriefFailureClass | null;
+}
+
 export interface EventBriefRow {
   id: number;
   event_id: number;
@@ -476,7 +496,7 @@ export interface EventBriefRow {
   article_count: number;
   model: string;
   version: number;
-  status: 'completed' | 'generating' | 'failed';
+  status: EventBriefAttemptStatus;
   error_message: string | null;
   created_at: number;
   updated_at: number;
@@ -484,7 +504,7 @@ export interface EventBriefRow {
 
 export interface EventBriefMetadata {
   version: number;
-  status: 'completed' | 'generating' | 'failed' | 'unavailable';
+  status: EventBriefAttemptStatus | 'unavailable';
   generated_at: number | null;
   model: string | null;
   article_fingerprint: string | null;
@@ -539,7 +559,7 @@ export interface EventNarrativeDeltaRow {
   content: string; // JSON string of NarrativeDelta
   article_fingerprint: string;
   model: string;
-  status: 'completed' | 'generating' | 'failed';
+  status: 'completed' | 'generating' | 'deferred' | 'failed';
   error_message: string | null;
   created_at: number;
   updated_at: number;
@@ -548,7 +568,7 @@ export interface EventNarrativeDeltaRow {
 export interface NarrativeDeltaMetadata {
   previous_version: number;
   current_version: number;
-  status: 'completed' | 'generating' | 'failed' | 'unavailable';
+  status: 'completed' | 'generating' | 'deferred' | 'failed' | 'unavailable';
   model: string | null;
   generated_at: number | null;
   article_fingerprint: string | null;
@@ -574,7 +594,7 @@ export interface EventClaimComparisonRow {
   content: string; // JSON string of ClaimComparison[]
   article_fingerprint: string;
   model: string;
-  status: 'completed' | 'generating' | 'failed';
+  status: 'completed' | 'generating' | 'deferred' | 'failed';
   error_message: string | null;
   created_at: number;
   updated_at: number;
@@ -582,7 +602,7 @@ export interface EventClaimComparisonRow {
 
 export interface ClaimComparisonMetadata {
   version: number;
-  status: 'completed' | 'generating' | 'failed' | 'unavailable';
+  status: 'completed' | 'generating' | 'deferred' | 'failed' | 'unavailable';
   model: string | null;
   generated_at: number | null;
   claim_count: number;

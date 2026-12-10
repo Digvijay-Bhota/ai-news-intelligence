@@ -57,7 +57,7 @@ export default async function EventPage({ params }: { params: Promise<{ hash: st
     );
   }
 
-  const { event, coverage, intelligence, articles, brief, brief_metadata, narrative_delta, claim_comparisons, change_summary } = eventDetail.data;
+  const { event, coverage, intelligence, articles, brief, brief_metadata, latest_attempt, narrative_delta, claim_comparisons, change_summary } = eventDetail.data;
 
   const firstReport = coverage?.first_published_at ? new Date(coverage.first_published_at * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'Unknown';
   const lastReport = event.last_published_at ? new Date(event.last_published_at * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Unknown';
@@ -143,7 +143,13 @@ export default async function EventPage({ params }: { params: Promise<{ hash: st
       </header>
 
       {/* STORED BRIEF: why it matters, key developments, entities, uncertainties, citations */}
-      <EventBriefCard brief={brief} brief_metadata={brief_metadata} articles={articles} hideSummary={!!brief} />
+      <EventBriefCard
+        brief={brief}
+        brief_metadata={brief_metadata}
+        latest_attempt={latest_attempt}
+        articles={articles}
+        hideSummary={!!brief}
+      />
 
       {/* 2. WHAT CHANGED? */}
       {change_summary && change_summary.has_changed && (

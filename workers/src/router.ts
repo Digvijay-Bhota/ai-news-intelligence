@@ -20,8 +20,9 @@
 
 import { getEventFreshness } from "./utils/freshness";
 import type {
-  Env, ApiResponse, ArticleRaw, FeedItem, EventBrief, EventBriefMetadata, ChangeSummary,
-  NarrativeDelta, NarrativeDeltaMetadata, ClaimComparison, ClaimComparisonMetadata,
+  Env, ApiResponse, ArticleRaw, FeedItem, EventBrief, EventBriefMetadata,
+  EventBriefAttempt, EventBriefAttemptStatus, EventBriefFailureClass, EventBriefRow,
+  ChangeSummary, NarrativeDelta, NarrativeDeltaMetadata, ClaimComparison, ClaimComparisonMetadata,
   FollowTargetType
 } from './types';
 import { NotFoundError, BadRequestError, ForbiddenError } from './utils/errors';
@@ -33,7 +34,7 @@ import { createDbClient } from './db/client';
 import { withCache, generateCacheKey } from './utils/cache';
 import { sanitizeArticleImageFields } from './utils/article-image';
 import { requireString, optionalString, optionalNumber } from './middleware/validate';
-import { computeArticleFingerprint, generateAndSaveEventBrief } from './tasks/brief-generator';
+import { computeArticleFingerprint, generateAndSaveEventBrief, parseStoredEventBrief } from './tasks/brief-generator';
 import { generateAndSaveNarrativeDelta } from './tasks/narrative-delta-generator';
 import { generateAndSaveClaimComparisons } from './tasks/claim-comparison-generator';
 
@@ -254,6 +255,7 @@ async function handleGetEvent(_request: Request, env: Env, hash: string): Promis
   // Phase 9 & 10: Grounded AI Event Brief, Narrative Delta & Cross-Source Intelligence
   let brief: EventBrief | null = null;
   let brief_metadata: EventBriefMetadata | null = null;
+  let latest_attempt: EventBriefAttempt | null = null;
   let narrative_delta: NarrativeDelta | null = null;
   let narrative_delta_metadata: NarrativeDeltaMetadata | null = null;
   let claim_comparisons: ClaimComparison[] = [];
@@ -262,104 +264,144 @@ async function handleGetEvent(_request: Request, env: Env, hash: string): Promis
 
   if (eventDetail.event.id) {
     try {
-      const latestBrief = await db.getLatestEventBrief(eventDetail.event.id);
-      const currentFingerprint = await computeArticleFingerprint(
-        eventDetail.event.id,
-        eventDetail.articles
-      );
-
-      if (latestBrief && latestBrief.status === 'completed') {
-        try {
-          brief = JSON.parse(latestBrief.content) as EventBrief;
-          const is_stale = latestBrief.article_fingerprint !== currentFingerprint;
-          const unincorporated_article_count = Math.max(0, eventDetail.coverage.total_articles - latestBrief.article_count);
-
-          brief_metadata = {
-            version: latestBrief.version,
-            status: 'completed',
-            generated_at: latestBrief.created_at,
-            model: latestBrief.model,
-            article_fingerprint: latestBrief.article_fingerprint,
-            article_count: latestBrief.article_count,
-            source_count: latestBrief.source_count,
-            is_stale,
-            unincorporated_article_count,
-          };
-
-          change_summary = {
-            has_changed: is_stale,
-            article_delta: eventDetail.coverage.total_articles - latestBrief.article_count,
-            source_delta: eventDetail.coverage.total_sources - latestBrief.source_count,
-            latest_activity_at: eventDetail.coverage.last_published_at,
-          };
-
-          // Phase 10: Narrative Delta (only for Version >= 2)
-          if (latestBrief.version >= 2) {
-            try {
-              const deltaRow = await db.getNarrativeDelta(eventDetail.event.id, latestBrief.version);
-              if (deltaRow && deltaRow.status === 'completed') {
-                narrative_delta = JSON.parse(deltaRow.content) as NarrativeDelta;
-                narrative_delta_metadata = {
-                  previous_version: deltaRow.previous_version,
-                  current_version: deltaRow.current_version,
-                  status: 'completed',
-                  model: deltaRow.model,
-                  generated_at: deltaRow.created_at,
-                  article_fingerprint: deltaRow.article_fingerprint,
-                };
-              } else if (deltaRow) {
-                narrative_delta_metadata = {
-                  previous_version: deltaRow.previous_version,
-                  current_version: deltaRow.current_version,
-                  status: deltaRow.status,
-                  model: deltaRow.model,
-                  generated_at: deltaRow.created_at,
-                  article_fingerprint: deltaRow.article_fingerprint,
-                };
+      const eventId = eventDetail.event.id;
+      const briefState =
+        typeof db.getEventBriefState === 'function'
+          ? await db.getEventBriefState(eventId)
+          : await (async () => {
+              const latest = await db.getLatestEventBrief(eventId);
+              if (latest && latest.status === 'completed') {
+                return { latestAttempt: latest, latestCompleted: latest, completedCandidates: [latest] };
               }
-            } catch (_deltaErr) {
-              narrative_delta = null;
-            }
-          }
+              const fallbackCompleted =
+                typeof db.getLatestCompletedEventBrief === 'function'
+                  ? await db.getLatestCompletedEventBrief(eventId)
+                  : null;
+              return {
+                latestAttempt: latest,
+                latestCompleted: fallbackCompleted,
+                completedCandidates: fallbackCompleted ? [fallbackCompleted] : [],
+              };
+            })();
 
-          // Phase 10: Claim Comparisons
+      const { latestAttempt, latestCompleted } = briefState;
+      const completedCandidates =
+        briefState.completedCandidates && briefState.completedCandidates.length > 0
+          ? briefState.completedCandidates
+          : latestCompleted
+            ? [latestCompleted]
+            : [];
+
+      const currentFingerprint = await computeArticleFingerprint(eventId, eventDetail.articles);
+      const validArticleIds = new Set(eventDetail.articles.map((a) => a.id));
+
+      if (latestAttempt) {
+        latest_attempt = toLatestBriefAttempt(latestAttempt);
+      }
+
+      let selectedCompleted: EventBriefRow | null = null;
+      for (const candidate of completedCandidates) {
+        if (candidate.status !== 'completed') continue;
+        const parsed = parseStoredEventBrief(candidate.content, validArticleIds);
+        if (parsed) {
+          selectedCompleted = candidate;
+          brief = parsed;
+          break;
+        }
+      }
+
+      if (selectedCompleted && brief) {
+        const is_stale = selectedCompleted.article_fingerprint !== currentFingerprint;
+        const unincorporated_article_count = Math.max(
+          0,
+          eventDetail.coverage.total_articles - selectedCompleted.article_count
+        );
+
+        brief_metadata = {
+          version: selectedCompleted.version,
+          status: 'completed',
+          generated_at: selectedCompleted.created_at,
+          model: selectedCompleted.model,
+          article_fingerprint: selectedCompleted.article_fingerprint,
+          article_count: selectedCompleted.article_count,
+          source_count: selectedCompleted.source_count,
+          is_stale,
+          unincorporated_article_count,
+        };
+
+        change_summary = {
+          has_changed: is_stale,
+          article_delta: eventDetail.coverage.total_articles - selectedCompleted.article_count,
+          source_delta: eventDetail.coverage.total_sources - selectedCompleted.source_count,
+          latest_activity_at: eventDetail.coverage.last_published_at,
+        };
+
+        // Phase 10: Narrative Delta (only for Version >= 2)
+        if (selectedCompleted.version >= 2) {
           try {
-            const compRow = await db.getClaimComparisons(eventDetail.event.id, latestBrief.version);
-            if (compRow && compRow.status === 'completed') {
-              claim_comparisons = JSON.parse(compRow.content) as ClaimComparison[];
-              claim_comparison_metadata = {
-                version: compRow.version,
+            const deltaRow = await db.getNarrativeDelta(eventId, selectedCompleted.version);
+            if (deltaRow && deltaRow.status === 'completed') {
+              narrative_delta = JSON.parse(deltaRow.content) as NarrativeDelta;
+              narrative_delta_metadata = {
+                previous_version: deltaRow.previous_version,
+                current_version: deltaRow.current_version,
                 status: 'completed',
-                model: compRow.model,
-                generated_at: compRow.created_at,
-                claim_count: claim_comparisons.length,
-                article_fingerprint: compRow.article_fingerprint,
+                model: deltaRow.model,
+                generated_at: deltaRow.created_at,
+                article_fingerprint: deltaRow.article_fingerprint,
               };
-            } else if (compRow) {
-              claim_comparison_metadata = {
-                version: compRow.version,
-                status: compRow.status,
-                model: compRow.model,
-                generated_at: compRow.created_at,
-                claim_count: 0,
-                article_fingerprint: compRow.article_fingerprint,
+            } else if (deltaRow) {
+              narrative_delta_metadata = {
+                previous_version: deltaRow.previous_version,
+                current_version: deltaRow.current_version,
+                status: deltaRow.status,
+                model: deltaRow.model,
+                generated_at: deltaRow.created_at,
+                article_fingerprint: deltaRow.article_fingerprint,
               };
             }
-          } catch (_compErr) {
-            claim_comparisons = [];
+          } catch (_deltaErr) {
+            narrative_delta = null;
           }
-        } catch (_parseErr) {
-          brief = null;
         }
-      } else if (latestBrief) {
+
+        // Phase 10: Claim Comparisons
+        try {
+          const compRow = await db.getClaimComparisons(eventId, selectedCompleted.version);
+          if (compRow && compRow.status === 'completed') {
+            claim_comparisons = JSON.parse(compRow.content) as ClaimComparison[];
+            claim_comparison_metadata = {
+              version: compRow.version,
+              status: 'completed',
+              model: compRow.model,
+              generated_at: compRow.created_at,
+              claim_count: claim_comparisons.length,
+              article_fingerprint: compRow.article_fingerprint,
+            };
+          } else if (compRow) {
+            claim_comparison_metadata = {
+              version: compRow.version,
+              status: compRow.status,
+              model: compRow.model,
+              generated_at: compRow.created_at,
+              claim_count: 0,
+              article_fingerprint: compRow.article_fingerprint,
+            };
+          }
+        } catch (_compErr) {
+          claim_comparisons = [];
+        }
+      }
+
+      if (!brief && latestAttempt && latestAttempt.status !== 'completed') {
         brief_metadata = {
-          version: latestBrief.version,
-          status: latestBrief.status as 'generating' | 'failed',
-          generated_at: latestBrief.created_at,
-          model: latestBrief.model,
-          article_fingerprint: latestBrief.article_fingerprint,
-          article_count: latestBrief.article_count,
-          source_count: latestBrief.source_count,
+          version: latestAttempt.version,
+          status: latestAttempt.status,
+          generated_at: latestAttempt.created_at,
+          model: latestAttempt.model,
+          article_fingerprint: latestAttempt.article_fingerprint,
+          article_count: latestAttempt.article_count,
+          source_count: latestAttempt.source_count,
           is_stale: false,
           unincorporated_article_count: 0,
         };
@@ -379,6 +421,7 @@ async function handleGetEvent(_request: Request, env: Env, hash: string): Promis
     intelligence,
     brief,
     brief_metadata,
+    latest_attempt,
     narrative_delta,
     narrative_delta_metadata,
     claim_comparisons,
@@ -388,6 +431,44 @@ async function handleGetEvent(_request: Request, env: Env, hash: string): Promis
   });
 }
 
+function classifyBriefAttemptError(
+  status: EventBriefAttemptStatus,
+  errorMessage: string | null
+): EventBriefFailureClass | null {
+  if (status === 'completed' || status === 'generating') {
+    return null;
+  }
+  const normalized = (errorMessage ?? '').toLowerCase();
+  if (/quota|resource_exhausted|daily limit/.test(normalized)) {
+    return 'quota_exhausted';
+  }
+  if (/rate[_ -]?limit|\b429\b/.test(normalized)) {
+    return 'rate_limited';
+  }
+  if (status === 'deferred' || /models_unavailable|cooldown|unavailable/.test(normalized)) {
+    return 'model_unavailable';
+  }
+  if (/validation|grounding|schema|invalid .*structure|json|parse/.test(normalized)) {
+    return 'validation_error';
+  }
+  if (/http 5\d\d|timeout|network|fetch|upstream|gemini api|\b50[0-9]\b/.test(normalized)) {
+    return 'upstream_error';
+  }
+  return 'generation_failed';
+}
+
+function toLatestBriefAttempt(row: EventBriefRow): EventBriefAttempt {
+  return {
+    version: row.version,
+    status: row.status,
+    attempted_at: row.updated_at || row.created_at,
+    article_fingerprint: row.article_fingerprint,
+    article_count: row.article_count,
+    source_count: row.source_count,
+    error_class: classifyBriefAttemptError(row.status, row.error_message),
+  };
+}
+
 async function handleGenerateEventBrief(_request: Request, env: Env, hash: string): Promise<Response> {
   const db = createDbClient(env);
   const eventDetail = await db.getEventDetailByHash(hash);
@@ -395,7 +476,10 @@ async function handleGenerateEventBrief(_request: Request, env: Env, hash: strin
     throw new NotFoundError('Event not found');
   }
 
-  const previousBrief = await db.getLatestEventBrief(eventDetail.event.id);
+  const previousBrief =
+    typeof db.getLatestCompletedEventBrief === 'function'
+      ? await db.getLatestCompletedEventBrief(eventDetail.event.id)
+      : await db.getLatestEventBrief(eventDetail.event.id);
 
   const briefRow = await generateAndSaveEventBrief(
     env,
@@ -459,7 +543,8 @@ async function handleGenerateEventBrief(_request: Request, env: Env, hash: strin
       source_count: briefRow.source_count,
       is_stale: false,
       unincorporated_article_count: 0,
-    }
+    },
+    latest_attempt: toLatestBriefAttempt(briefRow),
   }, 200);
 }
 
