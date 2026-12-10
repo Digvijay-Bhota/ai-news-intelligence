@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vinext dev",
-    "build": "vinext build",
+    "build": "vinext build && node scripts/validate-build-assets.mjs",
     "start": "vinext start",
     "typecheck": "tsc --noEmit",
     "lint": "eslint",
