@@ -20,8 +20,9 @@
 
 import { getEventFreshness } from "./utils/freshness";
 import type {
-  Env, ApiResponse, ArticleRaw, FeedItem, EventBrief, EventBriefMetadata, ChangeSummary,
-  NarrativeDelta, NarrativeDeltaMetadata, ClaimComparison, ClaimComparisonMetadata,
+  Env, ApiResponse, ArticleRaw, FeedItem, EventBrief, EventBriefMetadata,
+  EventBriefAttempt, EventBriefAttemptStatus, EventBriefFailureClass, EventBriefRow,
+  ChangeSummary, NarrativeDelta, NarrativeDeltaMetadata, ClaimComparison, ClaimComparisonMetadata,
   FollowTargetType
 } from './types';
 import { NotFoundError, BadRequestError, ForbiddenError } from './utils/errors';
@@ -254,6 +255,7 @@ async function handleGetEvent(_request: Request, env: Env, hash: string): Promis
   // Phase 9 & 10: Grounded AI Event Brief, Narrative Delta & Cross-Source Intelligence
   let brief: EventBrief | null = null;
   let brief_metadata: EventBriefMetadata | null = null;
+  let latest_attempt: EventBriefAttempt | null = null;
   let narrative_delta: NarrativeDelta | null = null;
   let narrative_delta_metadata: NarrativeDeltaMetadata | null = null;
   let claim_comparisons: ClaimComparison[] = [];
@@ -262,104 +264,128 @@ async function handleGetEvent(_request: Request, env: Env, hash: string): Promis
 
   if (eventDetail.event.id) {
     try {
-      const latestBrief = await db.getLatestEventBrief(eventDetail.event.id);
-      const currentFingerprint = await computeArticleFingerprint(
-        eventDetail.event.id,
-        eventDetail.articles
-      );
+      const eventId = eventDetail.event.id;
+      const { latestAttempt, latestCompleted } =
+        typeof db.getEventBriefState === 'function'
+          ? await db.getEventBriefState(eventId)
+          : await (async () => {
+              const latest = await db.getLatestEventBrief(eventId);
+              if (latest && latest.status === 'completed') {
+                return { latestAttempt: latest, latestCompleted: latest };
+              }
+              const fallbackCompleted =
+                typeof db.getLatestCompletedEventBrief === 'function'
+                  ? await db.getLatestCompletedEventBrief(eventId)
+                  : null;
+              return { latestAttempt: latest, latestCompleted: fallbackCompleted };
+            })();
 
-      if (latestBrief && latestBrief.status === 'completed') {
+      const currentFingerprint = await computeArticleFingerprint(eventId, eventDetail.articles);
+
+      if (latestAttempt) {
+        latest_attempt = toLatestBriefAttempt(latestAttempt);
+      }
+
+      if (latestCompleted && latestCompleted.status === 'completed') {
         try {
-          brief = JSON.parse(latestBrief.content) as EventBrief;
-          const is_stale = latestBrief.article_fingerprint !== currentFingerprint;
-          const unincorporated_article_count = Math.max(0, eventDetail.coverage.total_articles - latestBrief.article_count);
+          const parsed = JSON.parse(latestCompleted.content) as EventBrief;
+          if (parsed && typeof parsed === 'object' && typeof parsed.summary === 'string' && parsed.summary.trim().length > 0) {
+            brief = parsed;
+            const is_stale = latestCompleted.article_fingerprint !== currentFingerprint;
+            const unincorporated_article_count = Math.max(
+              0,
+              eventDetail.coverage.total_articles - latestCompleted.article_count
+            );
 
-          brief_metadata = {
-            version: latestBrief.version,
-            status: 'completed',
-            generated_at: latestBrief.created_at,
-            model: latestBrief.model,
-            article_fingerprint: latestBrief.article_fingerprint,
-            article_count: latestBrief.article_count,
-            source_count: latestBrief.source_count,
-            is_stale,
-            unincorporated_article_count,
-          };
+            brief_metadata = {
+              version: latestCompleted.version,
+              status: 'completed',
+              generated_at: latestCompleted.created_at,
+              model: latestCompleted.model,
+              article_fingerprint: latestCompleted.article_fingerprint,
+              article_count: latestCompleted.article_count,
+              source_count: latestCompleted.source_count,
+              is_stale,
+              unincorporated_article_count,
+            };
 
-          change_summary = {
-            has_changed: is_stale,
-            article_delta: eventDetail.coverage.total_articles - latestBrief.article_count,
-            source_delta: eventDetail.coverage.total_sources - latestBrief.source_count,
-            latest_activity_at: eventDetail.coverage.last_published_at,
-          };
+            change_summary = {
+              has_changed: is_stale,
+              article_delta: eventDetail.coverage.total_articles - latestCompleted.article_count,
+              source_delta: eventDetail.coverage.total_sources - latestCompleted.source_count,
+              latest_activity_at: eventDetail.coverage.last_published_at,
+            };
 
-          // Phase 10: Narrative Delta (only for Version >= 2)
-          if (latestBrief.version >= 2) {
+            // Phase 10: Narrative Delta (only for Version >= 2)
+            if (latestCompleted.version >= 2) {
+              try {
+                const deltaRow = await db.getNarrativeDelta(eventId, latestCompleted.version);
+                if (deltaRow && deltaRow.status === 'completed') {
+                  narrative_delta = JSON.parse(deltaRow.content) as NarrativeDelta;
+                  narrative_delta_metadata = {
+                    previous_version: deltaRow.previous_version,
+                    current_version: deltaRow.current_version,
+                    status: 'completed',
+                    model: deltaRow.model,
+                    generated_at: deltaRow.created_at,
+                    article_fingerprint: deltaRow.article_fingerprint,
+                  };
+                } else if (deltaRow) {
+                  narrative_delta_metadata = {
+                    previous_version: deltaRow.previous_version,
+                    current_version: deltaRow.current_version,
+                    status: deltaRow.status,
+                    model: deltaRow.model,
+                    generated_at: deltaRow.created_at,
+                    article_fingerprint: deltaRow.article_fingerprint,
+                  };
+                }
+              } catch (_deltaErr) {
+                narrative_delta = null;
+              }
+            }
+
+            // Phase 10: Claim Comparisons
             try {
-              const deltaRow = await db.getNarrativeDelta(eventDetail.event.id, latestBrief.version);
-              if (deltaRow && deltaRow.status === 'completed') {
-                narrative_delta = JSON.parse(deltaRow.content) as NarrativeDelta;
-                narrative_delta_metadata = {
-                  previous_version: deltaRow.previous_version,
-                  current_version: deltaRow.current_version,
+              const compRow = await db.getClaimComparisons(eventId, latestCompleted.version);
+              if (compRow && compRow.status === 'completed') {
+                claim_comparisons = JSON.parse(compRow.content) as ClaimComparison[];
+                claim_comparison_metadata = {
+                  version: compRow.version,
                   status: 'completed',
-                  model: deltaRow.model,
-                  generated_at: deltaRow.created_at,
-                  article_fingerprint: deltaRow.article_fingerprint,
+                  model: compRow.model,
+                  generated_at: compRow.created_at,
+                  claim_count: claim_comparisons.length,
+                  article_fingerprint: compRow.article_fingerprint,
                 };
-              } else if (deltaRow) {
-                narrative_delta_metadata = {
-                  previous_version: deltaRow.previous_version,
-                  current_version: deltaRow.current_version,
-                  status: deltaRow.status,
-                  model: deltaRow.model,
-                  generated_at: deltaRow.created_at,
-                  article_fingerprint: deltaRow.article_fingerprint,
+              } else if (compRow) {
+                claim_comparison_metadata = {
+                  version: compRow.version,
+                  status: compRow.status,
+                  model: compRow.model,
+                  generated_at: compRow.created_at,
+                  claim_count: 0,
+                  article_fingerprint: compRow.article_fingerprint,
                 };
               }
-            } catch (_deltaErr) {
-              narrative_delta = null;
+            } catch (_compErr) {
+              claim_comparisons = [];
             }
-          }
-
-          // Phase 10: Claim Comparisons
-          try {
-            const compRow = await db.getClaimComparisons(eventDetail.event.id, latestBrief.version);
-            if (compRow && compRow.status === 'completed') {
-              claim_comparisons = JSON.parse(compRow.content) as ClaimComparison[];
-              claim_comparison_metadata = {
-                version: compRow.version,
-                status: 'completed',
-                model: compRow.model,
-                generated_at: compRow.created_at,
-                claim_count: claim_comparisons.length,
-                article_fingerprint: compRow.article_fingerprint,
-              };
-            } else if (compRow) {
-              claim_comparison_metadata = {
-                version: compRow.version,
-                status: compRow.status,
-                model: compRow.model,
-                generated_at: compRow.created_at,
-                claim_count: 0,
-                article_fingerprint: compRow.article_fingerprint,
-              };
-            }
-          } catch (_compErr) {
-            claim_comparisons = [];
           }
         } catch (_parseErr) {
           brief = null;
         }
-      } else if (latestBrief) {
+      }
+
+      if (!brief && latestAttempt && latestAttempt.status !== 'completed') {
         brief_metadata = {
-          version: latestBrief.version,
-          status: latestBrief.status as 'generating' | 'failed',
-          generated_at: latestBrief.created_at,
-          model: latestBrief.model,
-          article_fingerprint: latestBrief.article_fingerprint,
-          article_count: latestBrief.article_count,
-          source_count: latestBrief.source_count,
+          version: latestAttempt.version,
+          status: latestAttempt.status,
+          generated_at: latestAttempt.created_at,
+          model: latestAttempt.model,
+          article_fingerprint: latestAttempt.article_fingerprint,
+          article_count: latestAttempt.article_count,
+          source_count: latestAttempt.source_count,
           is_stale: false,
           unincorporated_article_count: 0,
         };
@@ -379,6 +405,7 @@ async function handleGetEvent(_request: Request, env: Env, hash: string): Promis
     intelligence,
     brief,
     brief_metadata,
+    latest_attempt,
     narrative_delta,
     narrative_delta_metadata,
     claim_comparisons,
@@ -388,6 +415,44 @@ async function handleGetEvent(_request: Request, env: Env, hash: string): Promis
   });
 }
 
+function classifyBriefAttemptError(
+  status: EventBriefAttemptStatus,
+  errorMessage: string | null
+): EventBriefFailureClass | null {
+  if (status === 'completed' || status === 'generating') {
+    return null;
+  }
+  const normalized = (errorMessage ?? '').toLowerCase();
+  if (/quota|resource_exhausted|daily limit/.test(normalized)) {
+    return 'quota_exhausted';
+  }
+  if (/rate[_ -]?limit|\b429\b/.test(normalized)) {
+    return 'rate_limited';
+  }
+  if (status === 'deferred' || /models_unavailable|cooldown|unavailable/.test(normalized)) {
+    return 'model_unavailable';
+  }
+  if (/validation|grounding|schema|invalid .*structure|json|parse/.test(normalized)) {
+    return 'validation_error';
+  }
+  if (/http 5\d\d|timeout|network|fetch|upstream|gemini api|\b50[0-9]\b/.test(normalized)) {
+    return 'upstream_error';
+  }
+  return 'generation_failed';
+}
+
+function toLatestBriefAttempt(row: EventBriefRow): EventBriefAttempt {
+  return {
+    version: row.version,
+    status: row.status,
+    attempted_at: row.updated_at || row.created_at,
+    article_fingerprint: row.article_fingerprint,
+    article_count: row.article_count,
+    source_count: row.source_count,
+    error_class: classifyBriefAttemptError(row.status, row.error_message),
+  };
+}
+
 async function handleGenerateEventBrief(_request: Request, env: Env, hash: string): Promise<Response> {
   const db = createDbClient(env);
   const eventDetail = await db.getEventDetailByHash(hash);
@@ -395,7 +460,10 @@ async function handleGenerateEventBrief(_request: Request, env: Env, hash: strin
     throw new NotFoundError('Event not found');
   }
 
-  const previousBrief = await db.getLatestEventBrief(eventDetail.event.id);
+  const previousBrief =
+    typeof db.getLatestCompletedEventBrief === 'function'
+      ? await db.getLatestCompletedEventBrief(eventDetail.event.id)
+      : await db.getLatestEventBrief(eventDetail.event.id);
 
   const briefRow = await generateAndSaveEventBrief(
     env,
@@ -459,7 +527,8 @@ async function handleGenerateEventBrief(_request: Request, env: Env, hash: strin
       source_count: briefRow.source_count,
       is_stale: false,
       unincorporated_article_count: 0,
-    }
+    },
+    latest_attempt: toLatestBriefAttempt(briefRow),
   }, 200);
 }
 

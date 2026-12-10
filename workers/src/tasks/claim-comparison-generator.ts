@@ -9,7 +9,7 @@ import type { Env, ArticleRaw, ClaimComparison, EventClaimComparisonRow, EventBr
 import { createDbClient } from '../db/client';
 import { generateClaimComparisonsFromGemini } from './gemini';
 import { GeminiOutputValidationError } from './gemini-errors';
-import { attemptsMetadata, getModelRoute } from './model-router';
+import { attemptsMetadata, classifyTaskFailureOutcome, getModelRoute } from './model-router';
 import { runGeminiTaskWithEscalation } from './gemini-escalation';
 
 const VALID_CLAIM_STATUSES = new Set(['consensus', 'disputed', 'unconfirmed', 'evolving']);
@@ -213,9 +213,12 @@ export async function generateAndSaveClaimComparisons(
     );
     return savedComp;
   } catch (error) {
-    const errorMsg = error instanceof Error ? error.message : 'Unknown error during claim comparison generation';
-    await db.createAiLog(aiJob.id, errorMsg, 'error', attemptsMetadata('claim_comparison', error));
-    await db.updateAiJobStatus(aiJob.id, 'failed', undefined, errorMsg);
+    const { status, logLevel, errorMessage } = classifyTaskFailureOutcome(
+      error,
+      'Unknown error during claim comparison generation'
+    );
+    await db.createAiLog(aiJob.id, errorMessage, logLevel, attemptsMetadata('claim_comparison', error)).catch(() => {});
+    await db.updateAiJobStatus(aiJob.id, status, undefined, errorMessage).catch(() => {});
 
     await db.saveClaimComparisons({
       event_id: event.id,
@@ -223,8 +226,8 @@ export async function generateAndSaveClaimComparisons(
       content: JSON.stringify([]),
       article_fingerprint: briefRow.article_fingerprint,
       model: plannedModel,
-      status: 'failed',
-      error_message: errorMsg,
+      status,
+      error_message: errorMessage,
     }).catch(() => {});
 
     // Non-fatal

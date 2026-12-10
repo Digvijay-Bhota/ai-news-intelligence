@@ -6,11 +6,13 @@
  */
 
 import React from 'react';
-import { EventBrief, EventBriefMetadata, Article } from '../types';
+import { EventBrief, EventBriefMetadata, EventBriefAttempt, Article } from '../types';
+import { getBriefUpdateNotice } from '../lib/briefStatus';
 
 interface EventBriefCardProps {
   brief: EventBrief | null;
   brief_metadata: EventBriefMetadata | null;
+  latest_attempt?: EventBriefAttempt | null;
   articles?: Article[];
   /** Omit the summary when the page already shows it (e.g. the event detail header). */
   hideSummary?: boolean;
@@ -41,7 +43,13 @@ function BriefSkeleton() {
   );
 }
 
-export function EventBriefCard({ brief, brief_metadata, articles = [], hideSummary = false }: EventBriefCardProps) {
+export function EventBriefCard({
+  brief,
+  brief_metadata,
+  latest_attempt = null,
+  articles = [],
+  hideSummary = false,
+}: EventBriefCardProps) {
   const status = brief_metadata?.status ?? (brief ? 'completed' : 'unavailable');
 
   // Build article lookup for provenance display
@@ -72,7 +80,7 @@ export function EventBriefCard({ brief, brief_metadata, articles = [], hideSumma
   }
 
   // ── Generating State ───────────────────────────────────────
-  if (status === 'generating') {
+  if (!brief && status === 'generating') {
     return (
       <section
         aria-label="AI Intelligence Brief — generating"
@@ -92,6 +100,27 @@ export function EventBriefCard({ brief, brief_metadata, articles = [], hideSumma
           Intelligence synthesis in progress — grounding claims against {brief_metadata?.article_count ?? 'available'} articles.
         </p>
         <BriefSkeleton />
+      </section>
+    );
+  }
+
+  // ── Deferred State ─────────────────────────────────────────
+  if (!brief && status === 'deferred') {
+    return (
+      <section
+        aria-label="AI Intelligence Brief — delayed"
+        className="mb-8 p-6 bg-white dark:bg-gray-900 rounded-xl border border-amber-200 dark:border-amber-500/20 shadow-sm"
+      >
+        <div className="flex items-center gap-2 mb-3">
+          <span className="w-2 h-2 rounded-full bg-amber-400" aria-hidden="true" />
+          <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100">Intelligence Brief</h2>
+          <span className="ml-auto text-[10px] px-2 py-0.5 rounded-full font-semibold bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300 border border-amber-200 dark:border-amber-500/20 uppercase tracking-wide">
+            Delayed
+          </span>
+        </div>
+        <p className="text-sm text-gray-500 dark:text-gray-400">
+          Brief generation is temporarily delayed. The deterministic event intelligence above remains available.
+        </p>
       </section>
     );
   }
@@ -120,6 +149,7 @@ export function EventBriefCard({ brief, brief_metadata, articles = [], hideSumma
   // ── Completed State ────────────────────────────────────────
   const isStale = brief_metadata?.is_stale === true;
   const unincorporatedCount = brief_metadata?.unincorporated_article_count ?? 0;
+  const updateNotice = getBriefUpdateNotice(latest_attempt, isStale, unincorporatedCount);
 
   return (
     <section
@@ -142,14 +172,33 @@ export function EventBriefCard({ brief, brief_metadata, articles = [], hideSumma
         </div>
       </div>
 
-      {/* ── Stale Notice ── */}
-      {isStale && unincorporatedCount > 0 && (
-        <div className="mb-4 px-4 py-2.5 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 text-sm text-amber-800 dark:text-amber-300 flex items-center gap-2">
-          <span aria-hidden="true">⚠</span>
+      {/* ── Update / Stale Notice ── */}
+      {updateNotice && updateNotice.tone !== 'stale' ? (
+        <div
+          role="status"
+          className={`mb-4 px-4 py-2.5 rounded-lg border text-sm flex items-center gap-2 ${
+            updateNotice.tone === 'generating'
+              ? 'bg-indigo-50 dark:bg-indigo-500/10 border-indigo-200 dark:border-indigo-500/20 text-indigo-800 dark:text-indigo-200'
+              : 'bg-amber-50 dark:bg-amber-500/10 border-amber-200 dark:border-amber-500/20 text-amber-800 dark:text-amber-300'
+          }`}
+        >
+          <span aria-hidden="true">{updateNotice.tone === 'generating' ? '↻' : '⚠'}</span>
           <span>
-            Brief reflects an earlier event state — {unincorporatedCount} new article{unincorporatedCount !== 1 ? 's' : ''} not yet incorporated. A fresh synthesis will be generated in the next pipeline run.
+            {updateNotice.message}
+            {unincorporatedCount > 0 &&
+              ` (${unincorporatedCount} new article${unincorporatedCount !== 1 ? 's' : ''} not yet incorporated.)`}
           </span>
         </div>
+      ) : (
+        isStale &&
+        unincorporatedCount > 0 && (
+          <div className="mb-4 px-4 py-2.5 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 text-sm text-amber-800 dark:text-amber-300 flex items-center gap-2">
+            <span aria-hidden="true">⚠</span>
+            <span>
+              Brief reflects an earlier event state — {unincorporatedCount} new article{unincorporatedCount !== 1 ? 's' : ''} not yet incorporated. A fresh synthesis will be generated in the next pipeline run.
+            </span>
+          </div>
+        )
       )}
 
       {/* ── Provenance Metadata ── */}

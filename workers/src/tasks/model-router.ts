@@ -312,3 +312,21 @@ export async function runGeminiTask<T>(
   recordAttempts(lastError, attempts);
   throw lastError;
 }
+
+export interface GeminiTaskFailureOutcome {
+  deferred: boolean;
+  status: 'deferred' | 'failed';
+  logLevel: 'warning' | 'error';
+  errorMessage: string;
+}
+
+/** Classifies a task exception so quota/cooldown deferrals record as 'deferred'/'warning' instead of terminal failures. */
+export function classifyTaskFailureOutcome(error: unknown, fallbackMessage: string): GeminiTaskFailureOutcome {
+  const deferred = error instanceof GeminiDeferredError;
+  return {
+    deferred,
+    status: deferred ? 'deferred' : 'failed',
+    logLevel: deferred ? 'warning' : 'error',
+    errorMessage: error instanceof Error ? error.message : fallbackMessage,
+  };
+}

@@ -7,7 +7,7 @@
  */
 
 import { fetchActiveEvents, fetchEvent } from './api';
-import type { EventDetailResponse, EventSummary } from '../types';
+import type { EventBriefAttempt, EventDetailResponse, EventSummary } from '../types';
 
 export const MAX_STORIES = 5;
 export const MIN_FULL_BRIEFING = 3;
@@ -35,6 +35,9 @@ export interface BriefingStory {
   articleCount: number;
   citationCount: number;
   briefOutdated: boolean;
+  briefGeneratedAt: number | null;
+  unincorporatedArticleCount: number;
+  latestAttempt: EventBriefAttempt | null;
 }
 
 export interface DailyBriefingResult {
@@ -141,7 +144,7 @@ export function selectStories(details: EventDetail[], nowSeconds: number): Event
 
 /** Maps stored event data to the briefing view model. Absent or empty fields become null/[]. */
 export function toBriefingStory(detail: EventDetail): BriefingStory {
-  const { event, coverage, brief, brief_metadata, narrative_delta, intelligence, articles } = detail;
+  const { event, coverage, brief, brief_metadata, latest_attempt, narrative_delta, intelligence, articles } = detail;
   const deltaSummary = text(narrative_delta?.summary);
   const keyDevelopment = (brief?.key_developments ?? []).map(text).find(Boolean) ?? null;
   const articleIds = new Set((articles ?? []).map(a => a.id));
@@ -169,6 +172,9 @@ export function toBriefingStory(detail: EventDetail): BriefingStory {
     articleCount: coverage?.total_articles ?? 0,
     citationCount: (brief?.source_references ?? []).filter(r => articleIds.has(r.article_id)).length,
     briefOutdated: brief_metadata?.is_stale === true,
+    briefGeneratedAt: brief_metadata?.generated_at ?? null,
+    unincorporatedArticleCount: Math.max(0, brief_metadata?.unincorporated_article_count ?? 0),
+    latestAttempt: latest_attempt ?? null,
   };
 }
 

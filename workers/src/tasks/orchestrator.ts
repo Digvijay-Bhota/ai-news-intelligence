@@ -256,10 +256,20 @@ export async function runPipeline(env: Env): Promise<void> {
                 continue;
               }
 
-              // Cooldown: if previous generation for this exact state failed within the last hour, do not retry storm
+              // Cooldown: if previous generation for this exact state failed within the last hour, do not retry storm.
+              // Deferred attempts rely on the model router's KV cooldown, so they remain eligible once cooldown expires.
               if (isMatch && latestBrief.status === 'failed' && (now - latestBrief.updated_at) < 3600) {
                 continue;
               }
+
+              // Capture the prior completed brief BEFORE saving newBrief so v1 -> v2 deltas still generate
+              // when v2 is recovering from an earlier failed/deferred attempt on the same version.
+              const previousCompletedBrief =
+                latestBrief && latestBrief.status === 'completed'
+                  ? latestBrief
+                  : typeof db.getLatestCompletedEventBrief === 'function'
+                    ? await db.getLatestCompletedEventBrief(event.id)
+                    : null;
 
               const newBrief = await generateAndSaveEventBrief(
                 env,
@@ -274,8 +284,8 @@ export async function runPipeline(env: Env): Promise<void> {
               );
               briefs.generated++;
 
-              // Phase 10: Narrative Delta (if Version >= 2 and previous brief exists)
-              if (latestBrief && latestBrief.status === 'completed' && latestBrief.version < newBrief.version) {
+              // Phase 10: Narrative Delta (if Version >= 2 and a previous completed brief exists)
+              if (previousCompletedBrief && previousCompletedBrief.version < newBrief.version) {
                 await generateAndSaveNarrativeDelta(
                   env,
                   {
@@ -285,7 +295,7 @@ export async function runPipeline(env: Env): Promise<void> {
                     description: event.description,
                     severity: event.severity,
                   },
-                  latestBrief,
+                  previousCompletedBrief,
                   newBrief,
                   detail.articles
                 ).catch(() => null);
