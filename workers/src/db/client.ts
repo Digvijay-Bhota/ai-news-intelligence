@@ -1709,6 +1709,7 @@ export class DbClient {
   async getEventBriefState(eventId: number): Promise<{
     latestAttempt: EventBriefRow | null;
     latestCompleted: EventBriefRow | null;
+    completedCandidates: EventBriefRow[];
   }> {
     try {
       type BriefStateRow = EventBriefRow & { row_kind: 'latest_attempt' | 'latest_completed' };
@@ -1727,26 +1728,33 @@ export class DbClient {
              SELECT * FROM event_briefs
              WHERE event_id = ?1 AND status = 'completed'
              ORDER BY version DESC, updated_at DESC, id DESC
-             LIMIT 1
+             LIMIT 10
            )`
         )
         .bind(eventId)
         .all<BriefStateRow>();
 
       let latestAttempt: EventBriefRow | null = null;
-      let latestCompleted: EventBriefRow | null = null;
+      const completedCandidates: EventBriefRow[] = [];
       for (const row of results) {
         const { row_kind, ...briefRow } = row;
         if (row_kind === 'latest_attempt') {
           latestAttempt = briefRow;
         } else if (row_kind === 'latest_completed') {
-          latestCompleted = briefRow;
+          completedCandidates.push(briefRow);
         }
       }
-      return { latestAttempt, latestCompleted };
+      completedCandidates.sort(
+        (a, b) => (b.version - a.version) || (b.updated_at - a.updated_at) || (b.id - a.id)
+      );
+      return {
+        latestAttempt,
+        latestCompleted: completedCandidates[0] ?? null,
+        completedCandidates,
+      };
     } catch (_err) {
       // Table may not exist yet if migration pending
-      return { latestAttempt: null, latestCompleted: null };
+      return { latestAttempt: null, latestCompleted: null, completedCandidates: [] };
     }
   }
 

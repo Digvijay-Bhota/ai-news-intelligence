@@ -159,6 +159,23 @@ export function validateEventBrief(
   data.source_references = deduplicatedRefs;
 }
 
+/**
+ * Parses and validates a persisted EventBrief JSON payload without throwing.
+ * Returns null when stored content is invalid JSON or fails EventBrief validation.
+ */
+export function parseStoredEventBrief(
+  content: string,
+  validArticleIds: Set<number>
+): EventBrief | null {
+  try {
+    const parsed: unknown = JSON.parse(content);
+    validateEventBrief(parsed, validArticleIds);
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 /** Another worker holds the generation lease for this event state; nothing failed. */
 export class EventBriefLeaseHeldError extends Error {
   constructor(eventId: number) {

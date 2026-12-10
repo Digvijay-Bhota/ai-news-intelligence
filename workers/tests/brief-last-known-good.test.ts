@@ -476,8 +476,8 @@ describe('Daily Briefing Last-Known-Good Reliability (D1 Integration)', () => {
       )
       .bind(
         eventId,
-        makeBriefJson('Completed v1 older', articleIds),
-        makeBriefJson('Completed v2 latest', articleIds),
+        makeBriefJson('Completed v1 older summary', articleIds),
+        makeBriefJson('Completed v2 latest summary', articleIds),
         JSON.stringify({ error: 'v3 failed' }),
         JSON.stringify({ error: 'v4 deferred' }),
         JSON.stringify(articleIds),
@@ -504,7 +504,7 @@ describe('Daily Briefing Last-Known-Good Reliability (D1 Integration)', () => {
       };
     };
 
-    expect(body.data.brief?.summary).toBe('Completed v2 latest');
+    expect(body.data.brief?.summary).toBe('Completed v2 latest summary');
     expect(body.data.brief_metadata?.version).toBe(2);
     expect(body.data.latest_attempt?.version).toBe(4);
     expect(body.data.latest_attempt?.status).toBe('deferred');
@@ -521,7 +521,7 @@ describe('Daily Briefing Last-Known-Good Reliability (D1 Integration)', () => {
         `INSERT INTO event_briefs (event_id, content, article_fingerprint, article_ids, source_count, article_count, model, version, status, created_at, updated_at)
          VALUES (?1, ?2, 'fp-initial-v1', ?3, 2, 2, 'gemini-3.5-flash-lite', 1, 'completed', ?4, ?4) RETURNING *`
       )
-      .bind(eventId, makeBriefJson('Existing v1 summary', articleIds), JSON.stringify(articleIds), now - 600)
+      .bind(eventId, makeBriefJson('Existing v1 completed summary', articleIds), JSON.stringify(articleIds), now - 600)
       .first<EventBriefRow>();
 
     // Add a new article so generateAndSaveEventBrief targets v2
@@ -572,7 +572,7 @@ describe('Daily Briefing Last-Known-Good Reliability (D1 Integration)', () => {
       id: afterDefer.latestAttempt!.id,
       version: 2,
       article_fingerprint: await computeArticleFingerprint(eventId, allArticles),
-      content: makeBriefJson('Completed v2 brief', allIds),
+      content: makeBriefJson('Completed v2 brief summary', allIds),
       status: 'completed',
     };
 
@@ -655,7 +655,7 @@ describe('Daily Briefing Last-Known-Good Reliability (D1 Integration)', () => {
       )
       .bind(
         eventId,
-        makeBriefJson('Earlier row at v2', articleIds),
+        makeBriefJson('Earlier row at v2 summary', articleIds),
         makeBriefJson('Later id at v2 wins tie', articleIds),
         JSON.stringify(articleIds),
         fixedTs
@@ -696,7 +696,7 @@ describe('Daily Briefing Last-Known-Good Reliability (D1 Integration)', () => {
         `INSERT INTO event_briefs (event_id, content, article_fingerprint, article_ids, source_count, article_count, model, version, status, created_at, updated_at)
          VALUES (?1, ?2, ?3, ?4, 2, 2, 'gemini-3.5-flash-lite', 1, 'completed', ?5, ?5)`
       )
-      .bind(eventId, makeBriefJson('Completed v1 baseline', articleIds), fp1, JSON.stringify(articleIds), now - 500)
+      .bind(eventId, makeBriefJson('Completed v1 baseline summary', articleIds), fp1, JSON.stringify(articleIds), now - 500)
       .run();
 
     const art3Id = await addArticleToEvent(bindings.DB, eventId, sourceIds[0], now - 300, 'fail-v2');
@@ -752,5 +752,138 @@ describe('Daily Briefing Last-Known-Good Reliability (D1 Integration)', () => {
     expect(deltaV1ToV3?.status).toBe('completed');
     expect(deltaV1ToV3?.previous_version).toBe(1);
     expect(deltaV1ToV3?.current_version).toBe(3);
+  });
+
+  it('Case 6e: Falls back from corrupt completed v2/v3 to valid v1 while preserving latest_attempt, or returns brief: null if none valid', async () => {
+    const now = Math.floor(Date.now() / 1000);
+
+    // Subcase 1: valid v1 + invalid-JSON completed v2 -> returns v1 and preserves v2 latest_attempt
+    const jsonCorruptEvent = await seedEvent(bindings.DB, { articleCount: 2, publishedAt: now - 900 });
+    await bindings.DB
+      .prepare(
+        `INSERT INTO event_briefs (event_id, content, article_fingerprint, article_ids, source_count, article_count, model, version, status, created_at, updated_at)
+         VALUES (?1, ?2, 'fp-v1-valid', ?3, 2, 2, 'gemini-3.5-flash-lite', 1, 'completed', ?4, ?4)`
+      )
+      .bind(
+        jsonCorruptEvent.eventId,
+        makeBriefJson('Valid version 1 summary preserved on corrupt v2', jsonCorruptEvent.articleIds),
+        JSON.stringify(jsonCorruptEvent.articleIds),
+        now - 600
+      )
+      .run();
+
+    await addArticleToEvent(bindings.DB, jsonCorruptEvent.eventId, jsonCorruptEvent.sourceIds[0], now - 200, 'corrupt-v2-art');
+    await bindings.DB
+      .prepare(
+        `INSERT INTO event_briefs (event_id, content, article_fingerprint, article_ids, source_count, article_count, model, version, status, created_at, updated_at)
+         VALUES (?1, '{truncated-corrupt-json', 'fp-v2-corrupt-json', ?2, 2, 3, 'gemini-3.5-flash-lite', 2, 'completed', ?3, ?3)`
+      )
+      .bind(jsonCorruptEvent.eventId, JSON.stringify(jsonCorruptEvent.articleIds), now - 60)
+      .run();
+
+    const db = createDbClient(env);
+    const prepareSpy = vi.spyOn(bindings.DB, 'prepare');
+    const state = await db.getEventBriefState(jsonCorruptEvent.eventId);
+    expect(prepareSpy).toHaveBeenCalledTimes(1);
+    prepareSpy.mockRestore();
+    expect(state.completedCandidates).toHaveLength(2);
+
+    const res1 = await route(await signedRequest(`/api/v1/events/${jsonCorruptEvent.hash}`), env);
+    expect(res1.status).toBe(200);
+    const body1 = (await res1.json()) as {
+      data: {
+        brief: EventBrief | null;
+        brief_metadata: { version: number; status: string; is_stale: boolean; unincorporated_article_count: number } | null;
+        latest_attempt: { version: number; status: string; article_fingerprint: string | null; error_class: string | null } | null;
+      };
+    };
+    expect(body1.data.brief?.summary).toBe('Valid version 1 summary preserved on corrupt v2');
+    expect(body1.data.brief_metadata?.version).toBe(1);
+    expect(body1.data.brief_metadata?.status).toBe('completed');
+    expect(body1.data.brief_metadata?.is_stale).toBe(true);
+    expect(body1.data.brief_metadata?.unincorporated_article_count).toBe(1);
+    expect(body1.data.latest_attempt?.version).toBe(2);
+    expect(body1.data.latest_attempt?.status).toBe('completed');
+    expect(body1.data.latest_attempt?.article_fingerprint).toBe('fp-v2-corrupt-json');
+
+    // Subcase 2: valid v1 + schema-invalid completed v2 + ungrounded completed v3 -> returns v1 and preserves v3 latest_attempt
+    const schemaCorruptEvent = await seedEvent(bindings.DB, { articleCount: 2, publishedAt: now - 900 });
+    await bindings.DB
+      .prepare(
+        `INSERT INTO event_briefs (event_id, content, article_fingerprint, article_ids, source_count, article_count, model, version, status, created_at, updated_at)
+         VALUES
+           (?1, ?2, 'fp-v1-valid', ?5, 2, 2, 'gemini-3.5-flash-lite', 1, 'completed', ?6, ?6),
+           (?1, ?3, 'fp-v2-schema-invalid', ?5, 2, 2, 'gemini-3.5-flash-lite', 2, 'completed', ?7, ?7),
+           (?1, ?4, 'fp-v3-bad-grounding', ?5, 2, 2, 'gemini-3.5-flash-lite', 3, 'completed', ?8, ?8)`
+      )
+      .bind(
+        schemaCorruptEvent.eventId,
+        makeBriefJson('Valid version 1 summary preserved across schema failures', schemaCorruptEvent.articleIds),
+        JSON.stringify({
+          summary: 'CORRUPT V2 SCHEMA INVALID SHOULD NOT SHOW',
+          why_it_matters: 'x',
+          key_developments: [],
+          key_entities: [],
+          uncertainties: [],
+          source_references: [],
+        }),
+        makeBriefJson('CORRUPT V3 UNGROUNDED REF SHOULD NOT SHOW', [999999]),
+        JSON.stringify(schemaCorruptEvent.articleIds),
+        now - 600,
+        now - 300,
+        now - 60
+      )
+      .run();
+
+    const res2 = await route(await signedRequest(`/api/v1/events/${schemaCorruptEvent.hash}`), env);
+    expect(res2.status).toBe(200);
+    const body2 = (await res2.json()) as {
+      data: {
+        brief: EventBrief | null;
+        brief_metadata: { version: number; status: string } | null;
+        latest_attempt: { version: number; status: string; article_fingerprint: string | null } | null;
+      };
+    };
+    expect(body2.data.brief?.summary).toBe('Valid version 1 summary preserved across schema failures');
+    expect(body2.data.brief_metadata?.version).toBe(1);
+    expect(body2.data.brief_metadata?.status).toBe('completed');
+    expect(body2.data.latest_attempt?.version).toBe(3);
+    expect(body2.data.latest_attempt?.status).toBe('completed');
+    expect(body2.data.latest_attempt?.article_fingerprint).toBe('fp-v3-bad-grounding');
+    expect(JSON.stringify(body2.data)).not.toContain('CORRUPT V2');
+    expect(JSON.stringify(body2.data)).not.toContain('CORRUPT V3');
+
+    // Subcase 3: only corrupt completed versions exist -> brief is null safely and latest_attempt is preserved
+    const noneValidEvent = await seedEvent(bindings.DB, { articleCount: 2, publishedAt: now - 900 });
+    await bindings.DB
+      .prepare(
+        `INSERT INTO event_briefs (event_id, content, article_fingerprint, article_ids, source_count, article_count, model, version, status, created_at, updated_at)
+         VALUES
+           (?1, ?2, 'fp-v1-bad', ?3, 2, 2, 'gemini-3.5-flash-lite', 1, 'completed', ?4, ?4),
+           (?1, '{bad-json-v2', 'fp-v2-bad', ?3, 2, 2, 'gemini-3.5-flash-lite', 2, 'completed', ?5, ?5)`
+      )
+      .bind(
+        noneValidEvent.eventId,
+        JSON.stringify({ summary: 'Invalid incomplete brief without required arrays' }),
+        JSON.stringify(noneValidEvent.articleIds),
+        now - 300,
+        now - 60
+      )
+      .run();
+
+    const res3 = await route(await signedRequest(`/api/v1/events/${noneValidEvent.hash}`), env);
+    expect(res3.status).toBe(200);
+    const body3 = (await res3.json()) as {
+      data: {
+        brief: EventBrief | null;
+        brief_metadata: unknown;
+        latest_attempt: { version: number; status: string; article_fingerprint: string | null } | null;
+      };
+    };
+    expect(body3.data.brief).toBeNull();
+    expect(body3.data.brief_metadata).toBeNull();
+    expect(body3.data.latest_attempt?.version).toBe(2);
+    expect(body3.data.latest_attempt?.status).toBe('completed');
+    expect(body3.data.latest_attempt?.article_fingerprint).toBe('fp-v2-bad');
   });
 });

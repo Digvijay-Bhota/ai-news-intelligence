@@ -34,7 +34,7 @@ import { createDbClient } from './db/client';
 import { withCache, generateCacheKey } from './utils/cache';
 import { sanitizeArticleImageFields } from './utils/article-image';
 import { requireString, optionalString, optionalNumber } from './middleware/validate';
-import { computeArticleFingerprint, generateAndSaveEventBrief } from './tasks/brief-generator';
+import { computeArticleFingerprint, generateAndSaveEventBrief, parseStoredEventBrief } from './tasks/brief-generator';
 import { generateAndSaveNarrativeDelta } from './tasks/narrative-delta-generator';
 import { generateAndSaveClaimComparisons } from './tasks/claim-comparison-generator';
 
@@ -265,115 +265,131 @@ async function handleGetEvent(_request: Request, env: Env, hash: string): Promis
   if (eventDetail.event.id) {
     try {
       const eventId = eventDetail.event.id;
-      const { latestAttempt, latestCompleted } =
+      const briefState =
         typeof db.getEventBriefState === 'function'
           ? await db.getEventBriefState(eventId)
           : await (async () => {
               const latest = await db.getLatestEventBrief(eventId);
               if (latest && latest.status === 'completed') {
-                return { latestAttempt: latest, latestCompleted: latest };
+                return { latestAttempt: latest, latestCompleted: latest, completedCandidates: [latest] };
               }
               const fallbackCompleted =
                 typeof db.getLatestCompletedEventBrief === 'function'
                   ? await db.getLatestCompletedEventBrief(eventId)
                   : null;
-              return { latestAttempt: latest, latestCompleted: fallbackCompleted };
+              return {
+                latestAttempt: latest,
+                latestCompleted: fallbackCompleted,
+                completedCandidates: fallbackCompleted ? [fallbackCompleted] : [],
+              };
             })();
 
+      const { latestAttempt, latestCompleted } = briefState;
+      const completedCandidates =
+        briefState.completedCandidates && briefState.completedCandidates.length > 0
+          ? briefState.completedCandidates
+          : latestCompleted
+            ? [latestCompleted]
+            : [];
+
       const currentFingerprint = await computeArticleFingerprint(eventId, eventDetail.articles);
+      const validArticleIds = new Set(eventDetail.articles.map((a) => a.id));
 
       if (latestAttempt) {
         latest_attempt = toLatestBriefAttempt(latestAttempt);
       }
 
-      if (latestCompleted && latestCompleted.status === 'completed') {
-        try {
-          const parsed = JSON.parse(latestCompleted.content) as EventBrief;
-          if (parsed && typeof parsed === 'object' && typeof parsed.summary === 'string' && parsed.summary.trim().length > 0) {
-            brief = parsed;
-            const is_stale = latestCompleted.article_fingerprint !== currentFingerprint;
-            const unincorporated_article_count = Math.max(
-              0,
-              eventDetail.coverage.total_articles - latestCompleted.article_count
-            );
+      let selectedCompleted: EventBriefRow | null = null;
+      for (const candidate of completedCandidates) {
+        if (candidate.status !== 'completed') continue;
+        const parsed = parseStoredEventBrief(candidate.content, validArticleIds);
+        if (parsed) {
+          selectedCompleted = candidate;
+          brief = parsed;
+          break;
+        }
+      }
 
-            brief_metadata = {
-              version: latestCompleted.version,
-              status: 'completed',
-              generated_at: latestCompleted.created_at,
-              model: latestCompleted.model,
-              article_fingerprint: latestCompleted.article_fingerprint,
-              article_count: latestCompleted.article_count,
-              source_count: latestCompleted.source_count,
-              is_stale,
-              unincorporated_article_count,
-            };
+      if (selectedCompleted && brief) {
+        const is_stale = selectedCompleted.article_fingerprint !== currentFingerprint;
+        const unincorporated_article_count = Math.max(
+          0,
+          eventDetail.coverage.total_articles - selectedCompleted.article_count
+        );
 
-            change_summary = {
-              has_changed: is_stale,
-              article_delta: eventDetail.coverage.total_articles - latestCompleted.article_count,
-              source_delta: eventDetail.coverage.total_sources - latestCompleted.source_count,
-              latest_activity_at: eventDetail.coverage.last_published_at,
-            };
+        brief_metadata = {
+          version: selectedCompleted.version,
+          status: 'completed',
+          generated_at: selectedCompleted.created_at,
+          model: selectedCompleted.model,
+          article_fingerprint: selectedCompleted.article_fingerprint,
+          article_count: selectedCompleted.article_count,
+          source_count: selectedCompleted.source_count,
+          is_stale,
+          unincorporated_article_count,
+        };
 
-            // Phase 10: Narrative Delta (only for Version >= 2)
-            if (latestCompleted.version >= 2) {
-              try {
-                const deltaRow = await db.getNarrativeDelta(eventId, latestCompleted.version);
-                if (deltaRow && deltaRow.status === 'completed') {
-                  narrative_delta = JSON.parse(deltaRow.content) as NarrativeDelta;
-                  narrative_delta_metadata = {
-                    previous_version: deltaRow.previous_version,
-                    current_version: deltaRow.current_version,
-                    status: 'completed',
-                    model: deltaRow.model,
-                    generated_at: deltaRow.created_at,
-                    article_fingerprint: deltaRow.article_fingerprint,
-                  };
-                } else if (deltaRow) {
-                  narrative_delta_metadata = {
-                    previous_version: deltaRow.previous_version,
-                    current_version: deltaRow.current_version,
-                    status: deltaRow.status,
-                    model: deltaRow.model,
-                    generated_at: deltaRow.created_at,
-                    article_fingerprint: deltaRow.article_fingerprint,
-                  };
-                }
-              } catch (_deltaErr) {
-                narrative_delta = null;
-              }
+        change_summary = {
+          has_changed: is_stale,
+          article_delta: eventDetail.coverage.total_articles - selectedCompleted.article_count,
+          source_delta: eventDetail.coverage.total_sources - selectedCompleted.source_count,
+          latest_activity_at: eventDetail.coverage.last_published_at,
+        };
+
+        // Phase 10: Narrative Delta (only for Version >= 2)
+        if (selectedCompleted.version >= 2) {
+          try {
+            const deltaRow = await db.getNarrativeDelta(eventId, selectedCompleted.version);
+            if (deltaRow && deltaRow.status === 'completed') {
+              narrative_delta = JSON.parse(deltaRow.content) as NarrativeDelta;
+              narrative_delta_metadata = {
+                previous_version: deltaRow.previous_version,
+                current_version: deltaRow.current_version,
+                status: 'completed',
+                model: deltaRow.model,
+                generated_at: deltaRow.created_at,
+                article_fingerprint: deltaRow.article_fingerprint,
+              };
+            } else if (deltaRow) {
+              narrative_delta_metadata = {
+                previous_version: deltaRow.previous_version,
+                current_version: deltaRow.current_version,
+                status: deltaRow.status,
+                model: deltaRow.model,
+                generated_at: deltaRow.created_at,
+                article_fingerprint: deltaRow.article_fingerprint,
+              };
             }
-
-            // Phase 10: Claim Comparisons
-            try {
-              const compRow = await db.getClaimComparisons(eventId, latestCompleted.version);
-              if (compRow && compRow.status === 'completed') {
-                claim_comparisons = JSON.parse(compRow.content) as ClaimComparison[];
-                claim_comparison_metadata = {
-                  version: compRow.version,
-                  status: 'completed',
-                  model: compRow.model,
-                  generated_at: compRow.created_at,
-                  claim_count: claim_comparisons.length,
-                  article_fingerprint: compRow.article_fingerprint,
-                };
-              } else if (compRow) {
-                claim_comparison_metadata = {
-                  version: compRow.version,
-                  status: compRow.status,
-                  model: compRow.model,
-                  generated_at: compRow.created_at,
-                  claim_count: 0,
-                  article_fingerprint: compRow.article_fingerprint,
-                };
-              }
-            } catch (_compErr) {
-              claim_comparisons = [];
-            }
+          } catch (_deltaErr) {
+            narrative_delta = null;
           }
-        } catch (_parseErr) {
-          brief = null;
+        }
+
+        // Phase 10: Claim Comparisons
+        try {
+          const compRow = await db.getClaimComparisons(eventId, selectedCompleted.version);
+          if (compRow && compRow.status === 'completed') {
+            claim_comparisons = JSON.parse(compRow.content) as ClaimComparison[];
+            claim_comparison_metadata = {
+              version: compRow.version,
+              status: 'completed',
+              model: compRow.model,
+              generated_at: compRow.created_at,
+              claim_count: claim_comparisons.length,
+              article_fingerprint: compRow.article_fingerprint,
+            };
+          } else if (compRow) {
+            claim_comparison_metadata = {
+              version: compRow.version,
+              status: compRow.status,
+              model: compRow.model,
+              generated_at: compRow.created_at,
+              claim_count: 0,
+              article_fingerprint: compRow.article_fingerprint,
+            };
+          }
+        } catch (_compErr) {
+          claim_comparisons = [];
         }
       }
 
