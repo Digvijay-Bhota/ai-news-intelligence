@@ -1,3 +1,4 @@
+import { countedD1 } from '../db/query-counter';
 import type { Env } from '../types';
 import { requestGeminiText } from './gemini';
 import { runGeminiTask } from './model-router';
@@ -26,7 +27,7 @@ export async function generateCommunitySignalsForEvent(
     eventId: number, 
     mockAI?: (prompt: string) => Promise<string>
 ): Promise<void> {
-    const db = env.DB;
+    const db = countedD1(env.DB);
     const now = Math.floor(Date.now() / 1000);
     const sevenDaysAgo = now - 7 * 24 * 3600;
 

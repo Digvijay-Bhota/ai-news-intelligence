@@ -17,6 +17,7 @@
  * cooldown/attempt rules, and is intentionally NOT gated by this budget.
  */
 
+import { countedD1 } from '../db/query-counter';
 import type { Env } from '../types';
 import { pacificBucketDate } from '../utils/pacific-date';
 import { runGeminiAttempt, runGeminiInvocation } from './gemini-telemetry';
@@ -116,7 +117,7 @@ export async function reserveEscalationBudget(
   const now = Math.floor(nowMs / 1000);
 
   try {
-    const row = await env.DB.prepare(
+    const row = await countedD1(env.DB).prepare(
       `INSERT INTO ${BUDGET_TABLE} (bucket_date, model, reserved_count, updated_at)
        VALUES (?1, ?2, 1, ?3)
        ON CONFLICT(bucket_date, model) DO UPDATE SET

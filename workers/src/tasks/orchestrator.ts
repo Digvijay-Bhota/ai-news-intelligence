@@ -11,6 +11,7 @@ import { generateAndSaveNarrativeDelta } from './narrative-delta-generator';
 import { generateAndSaveClaimComparisons } from './claim-comparison-generator';
 import { generateCommunitySignalsForEvent } from './community-signal-generator';
 import { GeminiDeferredError } from './model-router';
+import { createD1QueryCounter, runWithD1QueryCounter, type D1QueryCounter } from '../db/query-counter';
 
 const MAX_SOURCES = 10;
 const MAX_ARTICLES = 20;
@@ -62,6 +63,13 @@ export interface PipelineRunSummary {
     /** Another worker was already generating the brief for this event state. */
     in_progress: number;
   } | null;
+  /**
+   * D1 statements this run issued through DbClient and the pipeline's direct D1
+   * handles, counting each statement of a batch, up to (not including) the
+   * final pipeline_jobs update that stores this summary. Null if counting was
+   * unavailable.
+   */
+  d1_queries: number | null;
 }
 
 const ERROR_SUMMARY_LENGTH = 200;
@@ -75,6 +83,11 @@ function emptyCounts(): ProcessingCounts {
 }
 
 export async function runPipeline(env: Env): Promise<void> {
+  const counter = createD1QueryCounter();
+  return runWithD1QueryCounter(counter, () => runPipelineCounted(env, counter));
+}
+
+async function runPipelineCounted(env: Env, counter: D1QueryCounter): Promise<void> {
   const db = createDbClient(env);
   const summary: PipelineRunSummary = {
     version: 1,
@@ -87,6 +100,7 @@ export async function runPipeline(env: Env): Promise<void> {
     stale_articles_recovered: null,
     retries: null,
     briefs: null,
+    d1_queries: null,
   };
   const pipelineJob = await db.createPipelineJob({
     job_type: 'pipeline-run',
@@ -330,6 +344,12 @@ export async function runPipeline(env: Env): Promise<void> {
     summary.failed_stage = stage;
   } finally {
     summary.completed_at = Math.floor(Date.now() / 1000);
+    summary.d1_queries = counter.active ? counter.queries : null;
+    try {
+      console.log(JSON.stringify({ event: 'pipeline_d1_queries', job_id: pipelineJob.id, d1_queries: summary.d1_queries }));
+    } catch {
+      // logging must never affect the run
+    }
     await db.updatePipelineJobStatus(
       pipelineJob.id,
       error ? 'failed' : 'completed',
