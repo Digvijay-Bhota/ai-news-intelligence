@@ -95,6 +95,14 @@ Rollout, in this order:
   not depend on it. Rolling back the Worker version (E) also works. The table is additive and
   inert, so leave it in place. Dropping it (`DROP TABLE IF EXISTS gemini_attempts;`, which also
   drops its index) is a separate, explicitly approved write.
+- **Enabling and rolling back now that 0016 is applied.** `workers/wrangler.toml` sets
+  `GEMINI_TELEMETRY_ENABLED = "true"` under `[vars]` (15 vars). Enable = the reviewed `[vars]`
+  PR is merged, then the backend is redeployed from the merged commit after the owner's GO
+  (never between minute 55 and minute 05 UTC), then the step 7 check after the next hourly cron.
+  Roll back = remove the var in a reviewed PR and redeploy (capture and writes stop at once), or
+  `npx wrangler rollback <previous version id>` for an immediate return. After a `wrangler
+  rollback`, the next deploy from `main` turns telemetry back on unless the var has also been
+  removed there. Rows already written stay; pruning runs only while telemetry is on.
 - **Enabled before the migration:** the single telemetry write fails, is caught, and logs
   `{"event":"gemini_telemetry_write_failed","rows":N}`. Nothing else is affected.
 - **Write budget (free tier: 100k rows written per day), when enabled:** each attempt row costs 2

@@ -30,6 +30,8 @@ HMAC_HEADER = "X-HMAC-Signature"
 NONCE_HEADER = "X-Nonce"
 TIMESTAMP_HEADER = "X-Timestamp"
 REPLAY_WINDOW_SECONDS = "300"
+# Gemini attempt telemetry (gemini_attempts, migration 0016). Only the exact value "true" enables it.
+GEMINI_TELEMETRY_ENABLED = "true"
 
 # The top-level configuration above is the single production Worker.
 # No named environments ([env.*]) are defined: Wrangler does not inherit
