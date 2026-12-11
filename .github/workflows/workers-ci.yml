@@ -54,8 +54,9 @@ jobs:
           # Discover all Workers-pool test files dynamically. @cloudflare/vitest-pool-workers
           # ignores maxWorkers and boots one Miniflare runtime per file passed to a single
           # invocation, so batching 2 files per run keeps active runtimes capped at 2.
-          mapfile -t files < <(./node_modules/.bin/vitest list --filesOnly)
-          if [ "${#files[@]}" -eq 0 ]; then
+          out=$(./node_modules/.bin/vitest list --filesOnly)
+          mapfile -t files <<<"$out"
+          if [ -z "$out" ] || [ "${#files[@]}" -eq 0 ]; then
             echo "::error::No Workers test files discovered"
             exit 1
           fi
@@ -128,26 +129,28 @@ jobs:
               const data = JSON.parse(fs.readFileSync(path.join(reportDir, rf), 'utf8'));
               for (const entry of data.testResults ?? []) {
                 const resolved = path.resolve(process.cwd(), entry.name);
-                const testsCount = Array.isArray(entry.assertionResults) ? entry.assertionResults.length : 0;
-                executed.set(resolved, { status: entry.status, testsCount });
+                const assertions = Array.isArray(entry.assertionResults) ? entry.assertionResults : [];
+                const hasPending = assertions.some((a) => a.status === 'pending');
+                executed.set(resolved, { testsCount: assertions.length, hasPending });
               }
             }
             const discoveredSet = new Set(discovered);
             const missing = discovered.filter((f) => {
               const info = executed.get(f);
-              return !info || info.testsCount === 0 || (info.status !== 'passed' && info.status !== 'failed');
+              return !info || info.testsCount === 0 || info.hasPending;
             });
             const unexpected = [...executed.keys()].filter((f) => !discoveredSet.has(f));
-            console.log(`[${name}] discovered=${discovered.length}, executed=${executed.size}`);
+            const totalTests = [...executed.values()].reduce((sum, info) => sum + info.testsCount, 0);
+            console.log(`[${name}] discovered=${discovered.length}, executed=${executed.size}, tests=${totalTests}`);
             if (missing.length > 0 || executed.size !== discovered.length || unexpected.length > 0) {
               const details = [];
               if (missing.length > 0) {
-                details.push(`missing/unexecuted: ${missing.map((f) => path.relative(process.cwd(), f)).join(', ')}`);
+                details.push(`missing/incomplete: ${missing.map((f) => path.relative(process.cwd(), f)).join(', ')}`);
               }
               if (unexpected.length > 0) {
                 details.push(`unexpected: ${unexpected.map((f) => path.relative(process.cwd(), f)).join(', ')}`);
               }
-              throw new Error(`[${name}] file count mismatch (${executed.size}/${discovered.length}): ${details.join('; ')}`);
+              throw new Error(`[${name}] guard check failed (${executed.size}/${discovered.length}): ${details.join('; ')}`);
             }
           }
 
