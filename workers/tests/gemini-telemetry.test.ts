@@ -405,6 +405,37 @@ describe('Gemini attempt telemetry (local D1)', () => {
     expect(budget?.reserved_count).toBe(1);
   });
 
+  it('records a failed escalation attempt as failed with is_escalation = 1 and rethrows its error', async () => {
+    const escEnv = createMockEnv({
+      DB: bindings.DB,
+      CACHE: bindings.CACHE,
+      GEMINI_ESCALATION_ENABLED: 'true',
+      GEMINI_ESCALATION_DAILY_LIMIT: '1',
+    });
+    stubGemini([ok('{"valid":false}'), ok('{"valid":false}'), ok('{"valid":false}', { totalTokenCount: 9 })]);
+    const thrown: unknown[] = [];
+    const attempt = async (m: AllowedModel) => {
+      const raw = JSON.parse(await requestGeminiText(escEnv, m, 'PROMPT')) as { valid: boolean };
+      if (!raw.valid) {
+        const err = new GeminiOutputValidationError(`invalid brief from ${m}`);
+        thrown.push(err);
+        throw err;
+      }
+      return raw;
+    };
+    const { error } = await inScope(escEnv, () => runGeminiTaskWithEscalation(escEnv, 'event_brief', attempt, makeDeps()));
+    expect(thrown).toHaveLength(3);
+    expect(error).toBe(thrown[2]); // the escalation attempt's own error reaches the caller unchanged
+
+    const r = await rows();
+    expect(r.map((x) => [x.model, x.attempt_number, x.outcome, x.error_class, x.is_escalation, x.total_tokens])).toEqual([
+      [MODEL_A, 1, 'retried', 'invalid_output', 0, null],
+      [MODEL_B, 2, 'retried', 'invalid_output', 0, null],
+      [ESCALATION_MODEL, 3, 'failed', 'invalid_output', 1, 9],
+    ]);
+    expect(new Set(r.map((x) => x.correlation_id)).size).toBe(1);
+  });
+
   // 8
   describe('a failed telemetry write never affects the Gemini call', () => {
     it('table missing: the call succeeds, the flush resolves and logs a fixed-shape warning', async () => {
@@ -419,6 +450,23 @@ describe('Gemini attempt telemetry (local D1)', () => {
       } finally {
         for (const stmt of TELEMETRY_DDL) await bindings.DB.prepare(stmt).run();
       }
+    });
+
+    it('a response without a status stores NULL and does not make the batch reject or drop other rows', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const body = { candidates: [{ content: { parts: [{ text: '{"ok":2}' }] } }] };
+      const statusless = (() => ({ ok: true, json: async () => body }) as unknown as Response) as Reply;
+      stubGemini([ok('{"ok":1}', { totalTokenCount: 4 }), statusless]);
+      const { error } = await inScope(env, async () => {
+        await runGeminiTask(env, 'enrichment', callGemini(env), makeDeps());
+        await runGeminiTask(env, 'event_match', callGemini(env), makeDeps());
+      });
+      expect(error).toBeUndefined();
+      expect((await rows()).map((x) => [x.task, x.outcome, x.http_status, x.total_tokens])).toEqual([
+        ['enrichment', 'success', 200, 4],
+        ['event_match', 'success', null, null],
+      ]);
+      expect(warn.mock.calls.map((c) => String(c[0])).join('\n')).not.toContain('gemini_telemetry_write_failed');
     });
 
     it('batch rejects: the call succeeds and no D1 error text is logged', async () => {
@@ -626,7 +674,10 @@ describe('Gemini attempt telemetry (local D1)', () => {
 
   // 13
   it(`prunes rows older than ${GEMINI_TELEMETRY_RETENTION_DAYS} Pacific days, bounded per flush, using the index`, async () => {
-    const cutoff = pacificBucketDate(Date.now() - GEMINI_TELEMETRY_RETENTION_DAYS * 86_400_000);
+    // Freeze the clock so the flush computes the same cutoff as this test, even across Pacific midnight.
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    const cutoff = pacificBucketDate(now - GEMINI_TELEMETRY_RETENTION_DAYS * 86_400_000);
     const dayBefore = pacificBucketDate(Date.parse(`${cutoff}T12:00:00Z`) - 86_400_000);
     const insert = (date: string) =>
       bindings.DB

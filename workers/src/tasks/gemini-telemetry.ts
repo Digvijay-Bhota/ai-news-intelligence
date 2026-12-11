@@ -135,6 +135,13 @@ export function createGeminiTelemetryScope(env: Env): GeminiTelemetryScope | nul
   };
 }
 
+/**
+ * Writes the scope's rows once, after its main work has settled. Never rejects.
+ *
+ * Awaiting the main work has no timeout on purpose: a timeout would flush in
+ * the middle of a run. A hung main task already hangs the invocation, with or
+ * without telemetry. Only the D1 batch itself is bounded (FLUSH_TIMEOUT_MS).
+ */
 async function flushScope(scope: Scope): Promise<void> {
   try {
     if (scope.mainWork) await scope.mainWork;
@@ -142,7 +149,8 @@ async function flushScope(scope: Scope): Promise<void> {
     scope.flushed = true;
 
     if (scope.dropped > 0) {
-      console.warn(JSON.stringify({ event: 'gemini_telemetry_rows_dropped', dropped: scope.dropped }));
+      const dropped = scope.dropped;
+      safely(() => console.warn(JSON.stringify({ event: 'gemini_telemetry_rows_dropped', dropped })));
     }
     const rows = scope.rows;
     if (rows.length === 0) return;
@@ -320,7 +328,8 @@ export function startGeminiRequestCapture(): GeminiRequestCapture {
   const s = markOutboundRequest();
   if (!s) return NO_CAPTURE;
   return {
-    response: (status) => safely(() => { s.httpStatus = status; }),
+    // Only an integer status is stored: a non-integer bind would make the whole batch reject.
+    response: (status) => safely(() => { s.httpStatus = Number.isInteger(status) ? status : null; }),
     body: (data) =>
       safely(() => {
         const usage = data && typeof data === 'object' ? (data as { usageMetadata?: unknown }).usageMetadata : undefined;
