@@ -43,16 +43,135 @@ jobs:
         run: npm run typecheck
 
       - name: Test
+        id: workers_test
         working-directory: workers
-        run: npm test
+        run: |
+          set -euo pipefail
+          report_dir="${RUNNER_TEMP:-/tmp}/vitest-reports/workers"
+          rm -rf "$report_dir"
+          mkdir -p "$report_dir"
+
+          # Discover all Workers-pool test files dynamically. @cloudflare/vitest-pool-workers
+          # ignores maxWorkers and boots one Miniflare runtime per file passed to a single
+          # invocation, so batching 2 files per run keeps active runtimes capped at 2.
+          out=$(./node_modules/.bin/vitest list --filesOnly)
+          mapfile -t files <<<"$out"
+          if [ -z "$out" ] || [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::No Workers test files discovered"
+            exit 1
+          fi
+
+          status=0
+          batch_idx=0
+          for ((i = 0; i < ${#files[@]}; i += 2)); do
+            batch=("${files[@]:i:2}")
+            echo "=== Workers test batch $((batch_idx + 1)): ${batch[*]} ==="
+            if ! ./node_modules/.bin/vitest run \
+              --reporter=default \
+              --reporter=json \
+              --outputFile.json="$report_dir/batch-${batch_idx}.json" \
+              "${batch[@]}"; then
+              status=1
+            fi
+            batch_idx=$((batch_idx + 1))
+          done
+          exit "$status"
 
       # Gemini quality-comparison runner and request-ledger tests. They need a
       # real filesystem, so they run under vitest.ledger.config.ts instead of
       # the Workers pool. Every network call is mocked and every test uses a
       # temporary ledger; the real user-level ledger is refused under Vitest.
       - name: Ledger and runner tests (temporary ledgers, mocked network)
+        id: ledger_test
         working-directory: workers
-        run: npm run test:ledger
+        run: |
+          set -euo pipefail
+          report_dir="${RUNNER_TEMP:-/tmp}/vitest-reports/ledger"
+          rm -rf "$report_dir"
+          mkdir -p "$report_dir"
+          npm run test:ledger -- \
+            --reporter=default \
+            --reporter=json \
+            --outputFile.json="$report_dir/report.json"
+
+      - name: Verify all discovered test files ran
+        if: ${{ !cancelled() && (steps.workers_test.outcome == 'success' || steps.workers_test.outcome == 'failure') }}
+        working-directory: workers
+        env:
+          REPORT_ROOT: ${{ runner.temp }}/vitest-reports
+          WORKERS_OUTCOME: ${{ steps.workers_test.outcome }}
+          LEDGER_OUTCOME: ${{ steps.ledger_test.outcome }}
+        run: |
+          node --input-type=module - << 'EOF'
+          import { execFileSync } from 'node:child_process';
+          import fs from 'node:fs';
+          import path from 'node:path';
+
+          function checkSuite(name, listArgs, reportDir) {
+            const raw = execFileSync('./node_modules/.bin/vitest', listArgs, { encoding: 'utf8' });
+            const discovered = raw
+              .split(/\r?\n/)
+              .map((line) => line.trim())
+              .filter(Boolean)
+              .map((file) => path.resolve(process.cwd(), file));
+            if (discovered.length === 0) {
+              throw new Error(`[${name}] vitest list --filesOnly discovered 0 test files`);
+            }
+            if (!fs.existsSync(reportDir)) {
+              throw new Error(`[${name}] missing Vitest JSON report directory: ${reportDir}`);
+            }
+            const reportFiles = fs.readdirSync(reportDir).filter((f) => f.endsWith('.json'));
+            if (reportFiles.length === 0) {
+              throw new Error(`[${name}] no Vitest JSON report files found in ${reportDir}`);
+            }
+            const executed = new Map();
+            for (const rf of reportFiles) {
+              const data = JSON.parse(fs.readFileSync(path.join(reportDir, rf), 'utf8'));
+              for (const entry of data.testResults ?? []) {
+                const resolved = path.resolve(process.cwd(), entry.name);
+                const assertions = Array.isArray(entry.assertionResults) ? entry.assertionResults : [];
+                const hasPending = assertions.some((a) => a.status === 'pending');
+                executed.set(resolved, { testsCount: assertions.length, hasPending });
+              }
+            }
+            const discoveredSet = new Set(discovered);
+            const missing = discovered.filter((f) => {
+              const info = executed.get(f);
+              return !info || info.testsCount === 0 || info.hasPending;
+            });
+            const unexpected = [...executed.keys()].filter((f) => !discoveredSet.has(f));
+            const totalTests = [...executed.values()].reduce((sum, info) => sum + info.testsCount, 0);
+            console.log(`[${name}] discovered=${discovered.length}, executed=${executed.size}, tests=${totalTests}`);
+            if (missing.length > 0 || executed.size !== discovered.length || unexpected.length > 0) {
+              const details = [];
+              if (missing.length > 0) {
+                details.push(`missing/incomplete: ${missing.map((f) => path.relative(process.cwd(), f)).join(', ')}`);
+              }
+              if (unexpected.length > 0) {
+                details.push(`unexpected: ${unexpected.map((f) => path.relative(process.cwd(), f)).join(', ')}`);
+              }
+              throw new Error(`[${name}] guard check failed (${executed.size}/${discovered.length}): ${details.join('; ')}`);
+            }
+          }
+
+          const root = process.env.REPORT_ROOT || path.join(process.env.RUNNER_TEMP || '/tmp', 'vitest-reports');
+          const failures = [];
+          for (const suite of [
+            { name: 'workers', outcome: process.env.WORKERS_OUTCOME, args: ['list', '--filesOnly'], dir: path.join(root, 'workers') },
+            { name: 'ledger', outcome: process.env.LEDGER_OUTCOME, args: ['list', '--filesOnly', '--config', 'vitest.ledger.config.ts'], dir: path.join(root, 'ledger') },
+          ]) {
+            if (suite.outcome !== 'success' && suite.outcome !== 'failure') continue;
+            try {
+              checkSuite(suite.name, suite.args, suite.dir);
+            } catch (err) {
+              failures.push(err instanceof Error ? err.message : String(err));
+            }
+          }
+          if (failures.length > 0) {
+            for (const msg of failures) console.error(`::error::${msg}`);
+            process.exit(1);
+          }
+          EOF
 
       - name: Verify the real user-level request ledger was not created
         run: |

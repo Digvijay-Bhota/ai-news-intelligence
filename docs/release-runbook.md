@@ -39,7 +39,7 @@ hourly cron. Deploy the top-level configuration only.
 
 ## Migrations: how this project applies them
 
-Schema changes live in `d1/migrations/NNNN_*.sql` (0001–0015) and are applied **by hand** with
+Schema changes live in `d1/migrations/NNNN_*.sql` (0001–0016) and are applied **by hand** with
 `wrangler d1 execute --file`. `workers/wrangler.toml` sets no `migrations_dir`, and the project
 does not use Wrangler's migration tracking.
 
@@ -53,9 +53,57 @@ Read-only checks for recent migrations:
 | `0013_gemini_escalation_budget.sql` | creates table `gemini_escalation_budget` | `npx wrangler d1 execute ai-news-db --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND name='gemini_escalation_budget';"` | yes (`CREATE TABLE IF NOT EXISTS`) |
 | `0014_article_image_metadata.sql` | adds `articles_raw.image_url` and `articles_raw.image_credit` | `npx wrangler d1 execute ai-news-db --remote --command "PRAGMA table_info(articles_raw);"` | **no**: `ALTER TABLE ADD COLUMN` fails with `duplicate column name` the second time |
 | `0015_article_events_event_id_index.sql` | creates index `idx_article_events_event_id` on `article_events(event_id)` | `npx wrangler d1 execute ai-news-db --remote --command "SELECT name, sql FROM sqlite_master WHERE type='index' AND name='idx_article_events_event_id';"` | yes (`CREATE INDEX IF NOT EXISTS`) |
+| `0016_gemini_attempts.sql` | creates table `gemini_attempts` and index `idx_gemini_attempts_day` | `npx wrangler d1 execute ai-news-db --remote --command "SELECT type, name FROM sqlite_master WHERE name IN ('gemini_attempts','idx_gemini_attempts_day');"` (expect both rows) | yes (`IF NOT EXISTS`) |
 
 Run these from `workers/`, where `wrangler.toml` is. `ai-news-db` resolves to the
 `database_id` above through that file.
+
+### Migration 0016: Gemini attempt telemetry
+
+The backend can record one row per Gemini HTTP attempt (task, model, outcome, HTTP status,
+error class, latency, token counts) in `gemini_attempts`. It stores no prompt, article text,
+model output, API key or error text. Rows are buffered in memory and written **once per cron
+run or HTTP request**, after the main work has finished, as one D1 batch that also deletes up
+to 1,000 rows older than 30 Pacific days. An invocation without Gemini calls writes nothing.
+
+**Telemetry is off by default.** It runs only when the backend variable
+`GEMINI_TELEMETRY_ENABLED` is exactly `"true"`. Unset, empty, `"false"` or any other value means
+no capture and no D1 writes. Deploying this code therefore changes nothing until it is enabled.
+
+Rollout, in this order:
+
+1. **Pre-check** (read-only): the 0016 check in the table above returns no rows.
+2. **Apply the migration** (writes, separate approval):
+   `npx wrangler d1 execute ai-news-db --remote --file=../d1/migrations/0016_gemini_attempts.sql`
+3. **Re-check** (read-only): the same command now returns the table and the index.
+4. **Deploy the backend with telemetry OFF** (C, step 2): `workers/wrangler.toml` does not set
+   `GEMINI_TELEMETRY_ENABLED`.
+5. **Verify nothing changed** (read-only), after the next hourly cron: the usual backend checks in
+   D pass, and
+   `npx wrangler d1 execute ai-news-db --remote --command "SELECT COUNT(*) FROM gemini_attempts;"`
+   returns 0.
+6. **Enable telemetry: a separate, approved production change.** Add
+   `GEMINI_TELEMETRY_ENABLED = "true"` under `[vars]` in `workers/wrangler.toml` through a
+   reviewed commit, then redeploy the backend. Do not set it only in the dashboard: this Worker
+   has no `keep_vars`, so the next `wrangler deploy` would remove it.
+7. **After the next hourly cron**, one small read-only check (replace the date with today's
+   Pacific date):
+   `npx wrangler d1 execute ai-news-db --remote --command "SELECT outcome, COUNT(*) FROM gemini_attempts WHERE pacific_date='<YYYY-MM-DD>' GROUP BY outcome;"`
+
+- **Rollback:** set `GEMINI_TELEMETRY_ENABLED` back to `"false"`, or remove it (unset means off),
+  and redeploy. Capture and writes stop entirely; ingestion, routing, cooldowns and responses do
+  not depend on it. Rolling back the Worker version (E) also works. The table is additive and
+  inert, so leave it in place. Dropping it (`DROP TABLE IF EXISTS gemini_attempts;`, which also
+  drops its index) is a separate, explicitly approved write.
+- **Enabled before the migration:** the single telemetry write fails, is caught, and logs
+  `{"event":"gemini_telemetry_write_failed","rows":N}`. Nothing else is affected.
+- **Write budget (free tier: 100k rows written per day), when enabled:** each attempt row costs 2
+  written rows (table and index), and each pruned row 2 more. Worst case, with 240 attempts per
+  run every hour, is about 5,800 attempts per day: about 11.5k rows written per day, rising to
+  about 23k once pruning reaches steady state (from day 31). Gemini daily-quota cooldowns keep
+  the real number well below this. Retention changes how many rows are stored, not how many are
+  written per day: at steady state about 30 days of attempts are kept, up to about 175k rows in
+  the worst case (about 30k at a typical 1,000 attempts per day).
 
 ## A. Pre-deployment checks (all must pass)
 
@@ -328,6 +376,79 @@ status updates described below.
 - Verify the next scheduled hourly run; it should report `stale_jobs_recovered: 0` if no
   additional eligible stale runs accumulate.
 - Per-run D1 read accounting is not implemented; investigate separately if needed.
+- No D1 Time Travel restore or rollback was required.
+
+### 2026-12-11 — release of `11de28f37f1a3eab83e44627d3cf0283f1a6d606`
+
+Released "preserve last successful Daily Briefing" from PR #39. On the push to `main` for this
+commit, the Workers CI run failed once with the known vitest-pool-workers "fetch failed / other
+side closed" runner flake (a test file was silently dropped) and passed on rerun (52 files, 786
+tests); Frontend CI passed. Deployed manually with Wrangler 3.114.17 from a worktree pinned to
+the exact commit. Times are UTC.
+
+**Source and pre-release state**:
+
+- Commit `11de28f37f1a3eab83e44627d3cf0283f1a6d606` (PR #39).
+- Before deploy, backend served `54f4d8da-71ff-4bf3-ab4c-26ba417970b3` and frontend served
+  `f9633756-e3d8-4568-b2e2-0d61a2982aae`.
+- D1 recovery bookmark captured at 2026-12-11T09:38:09Z, before deployment:
+  `00000b51-0000000a-0000513e-633e43a9e41aa858af5e4f232c3236d5` (not restored).
+- No schema changes and no migration in this release.
+
+**Changes and deployment**:
+
+| Step | Time (UTC) | Before | After |
+|---|---|---|---|
+| Backend deploy | 09:40:37 | `54f4d8da-71ff-4bf3-ab4c-26ba417970b3` | `ead53f80-98b5-416c-b397-d3c714ac59a2` (100%) |
+| Frontend deploy | 09:41:48 | `f9633756-e3d8-4568-b2e2-0d61a2982aae` | `d9c20ce6-5a3a-4c76-afe7-3b9440673fff` (100%) |
+
+Rollback targets are backend `54f4d8da-71ff-4bf3-ab4c-26ba417970b3` and frontend
+`f9633756-e3d8-4568-b2e2-0d61a2982aae` (see E).
+
+**Verification after deployment** (read-only, from 10:02):
+
+- `wrangler deployments list`: the last backend deployment is
+  `ead53f80-98b5-416c-b397-d3c714ac59a2` at 100%, and the last frontend deployment is
+  `d9c20ce6-5a3a-4c76-afe7-3b9440673fff` at 100%.
+- The first scheduled run on the new backend was job `5855` (previous run `5854` at 09:00). It
+  ran from 10:00:07Z to 10:00:24Z with status `completed`, no `error_message`, and
+  `failed_stage: null`. Sources: Ars Technica healthy (parsed 20, inserted 0), The Verge healthy
+  (parsed 10, inserted 1), TechCrunch down (`Forbidden`, a known pre-existing condition).
+  Processing: 1 attempted, 1 succeeded. Briefs: 5 events, 1 generated, 0 failed, deferred or in
+  progress.
+- Fallback query (events whose newest brief is not completed but which have an older completed
+  brief): 0 rows, so the last-known-good fallback was not exercised against production data.
+- Public GET checks: backend `GET /api/v1/health` returned HTTP 200 / healthy (`GET /health` is
+  not a route and returns 404). Frontend `/`, `/events` and one `/events/<hash>` page returned
+  HTTP 200. The home page renders the Daily AI Briefing heading; its stories load client-side.
+  The event page rendered the event's title, summary and coverage details. The backend event
+  response for the same event served its completed version-1 brief (written by job `5855`) with
+  `brief_metadata` and a `latest_attempt` field.
+- Verification read about 2.3k D1 rows and wrote nothing.
+
+**Not deployed and still pending** after this release:
+
+- PR #40 (ground stored briefs on their own article IDs; also reports `updated_at` as
+  `generated_at`, which production still reports as the brief row's `created_at`).
+- PR #41 (remove brief-stage table existence checks in the orchestrator).
+
+**Merged to `main` after this release**:
+
+- PR #43 merged to `main` as `1018a0514a77bfb861b226faa0f34197df28f146` (CI-only: Workers tests
+  run in batches of 2 files, with a guard step that fails if a discovered test file did not
+  execute); nothing to deploy.
+- PR #42 (Gemini attempt telemetry) merged to `main` as
+  `3a053b4563d6dbf5767b8e6492079529ae6e5a54`; migration 0016 NOT applied; telemetry OFF by
+  default; nothing deployed.
+
+**Observations**:
+
+- Frontend Wrangler commands print harmless "unexpected fields" warnings from the generated
+  configuration.
+- The real backend health route is `/api/v1/health`; `/health` returns 404.
+- Known pre-existing conditions, not caused by this release: TechCrunch fetches fail with
+  `Forbidden`; the briefs stage often generates 0 briefs (it generated 1 in job `5855`); a
+  `completed` run status can mask failures inside individual stages.
 - No D1 Time Travel restore or rollback was required.
 
 Record each future release here in the same form.
