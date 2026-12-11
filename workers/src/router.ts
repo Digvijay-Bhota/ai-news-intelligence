@@ -467,10 +467,7 @@ async function handleGenerateEventBrief(_request: Request, env: Env, hash: strin
     throw new NotFoundError('Event not found');
   }
 
-  const previousBrief =
-    typeof db.getLatestCompletedEventBrief === 'function'
-      ? await db.getLatestCompletedEventBrief(eventDetail.event.id)
-      : await db.getLatestEventBrief(eventDetail.event.id);
+  const previousBrief = await db.getLatestCompletedEventBrief(eventDetail.event.id);
 
   const briefRow = await generateAndSaveEventBrief(
     env,

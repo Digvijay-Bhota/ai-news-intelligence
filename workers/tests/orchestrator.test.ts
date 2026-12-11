@@ -434,6 +434,7 @@ describe('Orchestrator', () => {
         recoverStaleProcessingArticles: vi.fn().mockResolvedValue(0),
         hasEventBriefsTable: vi.fn().mockResolvedValue(true),
         getRecentActiveEvents: vi.fn().mockResolvedValue([]),
+        getLatestCompletedEventBrief: vi.fn().mockResolvedValue(null),
         ...overrides,
       };
     }
