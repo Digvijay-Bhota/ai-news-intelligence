@@ -265,50 +265,19 @@ async function handleGetEvent(_request: Request, env: Env, hash: string): Promis
   if (eventDetail.event.id) {
     try {
       const eventId = eventDetail.event.id;
-      const briefState =
-        typeof db.getEventBriefState === 'function'
-          ? await db.getEventBriefState(eventId)
-          : await (async () => {
-              const latest = await db.getLatestEventBrief(eventId);
-              if (latest && latest.status === 'completed') {
-                return { latestAttempt: latest, latestCompleted: latest, completedCandidates: [latest] };
-              }
-              const fallbackCompleted =
-                typeof db.getLatestCompletedEventBrief === 'function'
-                  ? await db.getLatestCompletedEventBrief(eventId)
-                  : null;
-              return {
-                latestAttempt: latest,
-                latestCompleted: fallbackCompleted,
-                completedCandidates: fallbackCompleted ? [fallbackCompleted] : [],
-              };
-            })();
-
-      const { latestAttempt, latestCompleted } = briefState;
-      const completedCandidates =
-        briefState.completedCandidates && briefState.completedCandidates.length > 0
-          ? briefState.completedCandidates
-          : latestCompleted
-            ? [latestCompleted]
-            : [];
+      const currentArticleIds = eventDetail.articles.map((a) => a.id);
+      const { latestAttempt, served } = await db.getEventBriefState(eventId, (row) =>
+        parseStoredEventBrief(row.content, briefGroundingArticleIds(row, currentArticleIds))
+      );
 
       const currentFingerprint = await computeArticleFingerprint(eventId, eventDetail.articles);
-      const validArticleIds = new Set(eventDetail.articles.map((a) => a.id));
 
       if (latestAttempt) {
         latest_attempt = toLatestBriefAttempt(latestAttempt);
       }
 
-      let selectedCompleted: EventBriefRow | null = null;
-      for (const candidate of completedCandidates) {
-        if (candidate.status !== 'completed') continue;
-        const parsed = parseStoredEventBrief(candidate.content, validArticleIds);
-        if (parsed) {
-          selectedCompleted = candidate;
-          brief = parsed;
-          break;
-        }
-      }
+      const selectedCompleted: EventBriefRow | null = served?.row ?? null;
+      brief = served?.parsed ?? null;
 
       if (selectedCompleted && brief) {
         const is_stale = selectedCompleted.article_fingerprint !== currentFingerprint;
@@ -320,7 +289,8 @@ async function handleGetEvent(_request: Request, env: Env, hash: string): Promis
         brief_metadata = {
           version: selectedCompleted.version,
           status: 'completed',
-          generated_at: selectedCompleted.created_at,
+          // updated_at: the row is created as a 'generating' lease and completed later.
+          generated_at: selectedCompleted.updated_at,
           model: selectedCompleted.model,
           article_fingerprint: selectedCompleted.article_fingerprint,
           article_count: selectedCompleted.article_count,
@@ -457,6 +427,27 @@ function classifyBriefAttemptError(
   return 'generation_failed';
 }
 
+/**
+ * Article IDs a stored brief may cite: the IDs saved on its own row (the set it was strictly
+ * validated against when generated) plus the event's current article list. The current list
+ * alone is capped and changes as coverage grows, so it could reject a brief that was valid
+ * when generated. Malformed stored IDs fall back to the current list only.
+ */
+function briefGroundingArticleIds(row: EventBriefRow, currentArticleIds: readonly number[]): Set<number> {
+  const ids = new Set(currentArticleIds);
+  try {
+    const stored: unknown = JSON.parse(row.article_ids);
+    if (Array.isArray(stored)) {
+      for (const id of stored) {
+        if (Number.isInteger(id)) ids.add(id);
+      }
+    }
+  } catch {
+    // Keep the current article IDs only.
+  }
+  return ids;
+}
+
 function toLatestBriefAttempt(row: EventBriefRow): EventBriefAttempt {
   return {
     version: row.version,
@@ -476,10 +467,7 @@ async function handleGenerateEventBrief(_request: Request, env: Env, hash: strin
     throw new NotFoundError('Event not found');
   }
 
-  const previousBrief =
-    typeof db.getLatestCompletedEventBrief === 'function'
-      ? await db.getLatestCompletedEventBrief(eventDetail.event.id)
-      : await db.getLatestEventBrief(eventDetail.event.id);
+  const previousBrief = await db.getLatestCompletedEventBrief(eventDetail.event.id);
 
   const briefRow = await generateAndSaveEventBrief(
     env,
@@ -536,7 +524,8 @@ async function handleGenerateEventBrief(_request: Request, env: Env, hash: strin
     brief_metadata: {
       version: briefRow.version,
       status: briefRow.status,
-      generated_at: briefRow.created_at,
+      // updated_at, as in the GET handler: the row is created as a 'generating' lease and completed later.
+      generated_at: briefRow.updated_at,
       model: briefRow.model,
       article_fingerprint: briefRow.article_fingerprint,
       article_count: briefRow.article_count,
