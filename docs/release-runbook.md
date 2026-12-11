@@ -524,4 +524,77 @@ on rollback.
   `Forbidden`; a `completed` run status can mask failures inside individual stages.
 - No D1 Time Travel restore or rollback was required.
 
+### 2026-12-11 — release of `32794f39e19566650e21d272976997e71baea104` (release 3)
+
+Released PRs #45 (numeric query-parameter validation) and #46 (HTML entity decoding of article
+title and summary at ingest). Backend only: no migration, no frontend change. Workers CI and
+Frontend CI passed on the exact commit (push to `main`; Workers: 54 files / 830 tests, ledger
+4 files / 64 tests, every discovered test file executed). Deployed manually with Wrangler
+3.114.17 from a clean, locked worktree pinned to the exact commit. Times are UTC.
+
+**Source and pre-release state** (read-only):
+
+- Commit `32794f39e19566650e21d272976997e71baea104`. PRs merged to `main` since the previous
+  release (`8c896c8`), in order:
+
+  | PR | Merge commit | Change |
+  |---|---|---|
+  | #47 | `b6d54e2d4c12db28c34b3faf1818245ef0abe1a9` | Docs only: release record for release 2 |
+  | #45 | `654c53f8c08ca7c5d75793591b4d2db5b62127ff` | Validate numeric query parameters (`limit`, `offset`, `source_id`, `min_articles`) on public routes; invalid values return JSON 400 before any cache access |
+  | #46 | `32794f39e19566650e21d272976997e71baea104` | Decode HTML entities once in article title and summary at ingest (XML text and CDATA); dedupe also checks the hash of the previously parsed title |
+
+- Before deploy, backend served `f911ec1b-1c4d-4169-8791-4efd1cd9e7b1` and frontend served
+  `d9c20ce6-5a3a-4c76-afe7-3b9440673fff`, each at 100%.
+- `frontend/` and `d1/` are unchanged since `8c896c8`, so the frontend was not redeployed and no
+  migration was needed. `workers/wrangler.toml` is unchanged: the same 14 `[vars]`, no
+  `GEMINI_TELEMETRY_ENABLED`, no `[env.*]`. `wrangler deploy --dry-run` listed only KV `CACHE`,
+  D1 `DB` and those 14 vars.
+- Baseline at 12:38: 2,866 `articles_raw` rows (max id 2866), 2,866 `dedup_hashes`, 0 duplicate
+  `(source_id, url)` groups, 0 `gemini_attempts`; pipeline jobs `5855`–`5857` all `completed`.
+- D1 recovery bookmark captured at 2026-12-11T12:44:33Z, before deployment:
+  `00000b5a-00000038-0000513e-81b92423eb33959fd8ac77f722633369` (not restored).
+
+**Changes and deployment**:
+
+| Step | Time (UTC) | Before | After |
+|---|---|---|---|
+| Backend deploy | 12:44:56 | `f911ec1b-1c4d-4169-8791-4efd1cd9e7b1` | `37234753-ea17-4f19-9298-05651aeb588c` (100%) |
+| Frontend deploy | — | `d9c20ce6-5a3a-4c76-afe7-3b9440673fff` | Not redeployed; frontend code unchanged |
+
+Deployment used the top-level Worker configuration, with no `--env`. Rollback target is backend
+`f911ec1b-1c4d-4169-8791-4efd1cd9e7b1` (see E).
+
+**Verification after deployment**:
+
+- `wrangler deployments list`: `37234753-ea17-4f19-9298-05651aeb588c` at 100%.
+  `GET /api/v1/health` returned HTTP 200 / healthy. One frontend `/events/<hash>` page returned
+  HTTP 200 with its content.
+- Feed validation, through the frontend's signed `/api/feed` proxy (the backend
+  `/api/v1/feed` requires HMAC headers and returns 401 to unsigned requests, as before this
+  release): `limit=5` returned HTTP 200 with 5 items; `limit=-5` and `limit=abc` returned HTTP 400
+  with the backend's `{"success":false,"error":"limit must be a positive integer"}`.
+- The first scheduled run on the new backend was job `5858`. It ran from 13:00:08Z to 13:01:05Z
+  with status `completed`, no `error_message`, and `failed_stage: null`. Sources: Ars Technica
+  healthy (parsed 20, inserted 0), The Verge healthy (parsed 10, inserted 1), TechCrunch down
+  (`Forbidden`, pre-existing). Processing: 1 attempted, 1 succeeded. Briefs: 5 events, 1
+  generated.
+- **No re-inserts:** The Verge's 10 re-parsed items, some with titles stored with numeric
+  entities, produced only 1 new row. `articles_raw` and `dedup_hashes` each grew by 1 (to
+  2,867), and duplicate `(source_id, url)` groups stayed at 0. The new row's title contains no
+  raw entities (its feed title contained none). `gemini_attempts` stayed at 0 (telemetry OFF).
+
+**Still pending**:
+
+- Rows stored before this release keep their encoded titles and summaries (for example 78 The
+  Verge titles with `&#8217;`, `&#8216;` or `&#038;`); #46 changes ingest only, with no backfill.
+- Enabling Gemini telemetry (see *Migration 0016*).
+
+**Observations**:
+
+- The backend feed route `/api/v1/feed` requires HMAC headers; check it through the frontend's
+  `/api/feed` proxy.
+- Known pre-existing conditions, not caused by this release: TechCrunch fetches fail with
+  `Forbidden`; a `completed` run status can mask failures inside individual stages.
+- No D1 Time Travel restore or rollback was required.
+
 Record each future release here in the same form.
