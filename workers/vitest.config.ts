@@ -1,9 +1,15 @@
 import { configDefaults, defineConfig } from 'vitest/config';
 
+const isCI = Boolean(process.env.CI && process.env.CI !== 'false' && process.env.CI !== '0');
+
 export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
+    // Cap worker concurrency in CI without altering local defaults. Note that
+    // @cloudflare/vitest-pool-workers@0.5.41 spawns one isolated Miniflare
+    // runtime per file passed to a single run, so CI also batches test files.
+    ...(isCI ? { maxWorkers: 2 } : {}),
     // The Phase 2 ledger and comparison-runner tests need real fs (atomic
     // file creation, cross-process/restart simulation) that the Workers pool
     // below does not provide. They run separately via vitest.ledger.config.ts
