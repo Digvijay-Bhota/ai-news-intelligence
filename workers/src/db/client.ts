@@ -6,6 +6,10 @@ import type { Env, ArticleRaw, Source, Topic, Event, PipelineJob, AiJob, DedupHa
 import { getEventFreshness } from '../utils/freshness';
 import { RankingEvent, FollowContext, rankEvents, RankingFreshness } from '../utils/ranking';
 import { evaluateEventDelta } from '../utils/change-engine';
+import { countedD1 } from './query-counter';
+
+/** D1 allows at most 100 bound parameters per statement; IN-list lookups use chunks of this size. */
+export const D1_IN_LIST_CHUNK_SIZE = 90;
 
 /**
  * The article-detail `extracted_entities` labels, from the stored
@@ -52,7 +56,12 @@ export function keyEntityLabels(stored: string | null | undefined): string[] {
 export const COMPLETED_BRIEF_FALLBACK_LIMIT = 25;
 
 export class DbClient {
-  constructor(private readonly db: D1Database) {}
+  private readonly db: D1Database;
+
+  /** Inside a pipeline run's counting scope the binding is wrapped to count statements (see query-counter.ts). */
+  constructor(db: D1Database) {
+    this.db = countedD1(db);
+  }
 
   // ─── Sources ──────────────────────────────────────────────
   async listSources(): Promise<Source[]> {
@@ -805,6 +814,34 @@ export class DbClient {
   // ─── Deduplication ────────────────────────────────────────
   async getDedupHash(hash: string): Promise<DedupHash | null> {
     return this.db.prepare('SELECT * FROM dedup_hashes WHERE hash = ?1').bind(hash).first<DedupHash>();
+  }
+
+  /**
+   * Which of `hashes` are stored in dedup_hashes. Exact, case-sensitive match,
+   * as getDedupHash. Duplicates are looked up once; the IN-list is split into
+   * chunks within D1's bound-parameter limit, one statement per chunk (not a
+   * db.batch, which this codebase reserves for writes such as the telemetry flush).
+   */
+  async findExistingDedupHashes(hashes: readonly string[]): Promise<Set<string>> {
+    return this.findExistingKeys('SELECT hash AS k FROM dedup_hashes WHERE hash IN', hashes);
+  }
+
+  /** Which of `externalIds` are stored in articles_raw, as getArticleByExternalId would find them. */
+  async findExistingExternalIds(externalIds: readonly string[]): Promise<Set<string>> {
+    return this.findExistingKeys('SELECT external_id AS k FROM articles_raw WHERE external_id IN', externalIds);
+  }
+
+  private async findExistingKeys(selectIn: string, keys: readonly string[]): Promise<Set<string>> {
+    const unique = [...new Set(keys)];
+    const found = new Set<string>();
+    if (unique.length === 0) return found;
+    for (let i = 0; i < unique.length; i += D1_IN_LIST_CHUNK_SIZE) {
+      const chunk = unique.slice(i, i + D1_IN_LIST_CHUNK_SIZE);
+      const placeholders = chunk.map((_, j) => `?${j + 1}`).join(', ');
+      const r = await this.db.prepare(`${selectIn} (${placeholders})`).bind(...chunk).all<{ k: string }>();
+      for (const row of r.results ?? []) found.add(row.k);
+    }
+    return found;
   }
 
   async createDedupHash(hash: string, articleRawId: number): Promise<void> {

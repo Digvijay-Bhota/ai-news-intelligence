@@ -76,18 +76,20 @@ export async function fetchAndIngest(env: Env, source: Source, options: FetchAnd
   const db = createDbClient(env);
   let ingested = 0;
 
+  const items: DedupItem[] = [];
   for (const article of articles) {
-    const hash = await generateArticleHash(article.title, article.url);
-    const existingHash = await db.getDedupHash(hash);
-    if (existingHash) continue;
+    items.push({
+      article,
+      hash: await generateArticleHash(article.title, article.url),
+      legacyHash: article.legacy ? await generateArticleHash(article.legacy.title, article.legacy.url) : null,
+      xmlHash: article.xml_title ? await generateArticleHash(article.xml_title, article.url) : null,
+    });
+  }
+  const lookup = hasBatchedDedupLookups(db) ? await batchedDedupLookup(db, items) : perItemDedupLookup(db);
 
-    // An edited title changes the hash but keeps the guid; external_id is unique.
-    if (await db.getArticleByExternalId(article.external_id)) continue;
-
-    if (
-      (article.legacy || article.xml_title) &&
-      await isLegacyDuplicate(db, article.legacy, article.xml_title, article.url, article.external_id, hash)
-    ) continue;
+  for (const item of items) {
+    const { article, hash } = item;
+    if (await isKnownArticle(lookup, item)) continue;
 
     // Never throws: no eligible image (or any extraction error) means null fields.
     const image = extractArticleImageFields(article.raw_content, source.name);
@@ -107,6 +109,7 @@ export async function fetchAndIngest(env: Env, source: Source, options: FetchAnd
     });
 
     await db.createDedupHash(hash, newArticle.id);
+    lookup.recordInserted(hash, article.external_id);
     ingested++;
   }
 
@@ -116,6 +119,39 @@ export async function fetchAndIngest(env: Env, source: Source, options: FetchAnd
     inserted: ingested,
     newest_published_at: published.length > 0 ? Math.max(...published) : null,
   };
+}
+
+/** A parsed item with every hash its dedupe checks may need (hashing makes no D1 call). */
+interface DedupItem {
+  article: IngestedArticle;
+  hash: string;
+  /** Hash of the pre-decoding parser's title and URL, when `article.legacy` is set. */
+  legacyHash: string | null;
+  /** Hash of the XML-only parser's title, when `article.xml_title` is set. */
+  xmlHash: string | null;
+}
+
+/** Answers "is this already stored?" for one feed's dedupe checks. */
+interface DedupLookup {
+  hasDedupHash(hash: string): Promise<boolean>;
+  hasExternalId(externalId: string): Promise<boolean>;
+  /** An article stored in this run, so later items of the same feed see it (as the database would). */
+  recordInserted(hash: string, externalId: string): void;
+}
+
+/**
+ * Whether an item is already stored. The checks, their order and their
+ * short-circuits are those of the per-item lookups this replaced:
+ * hash, external_id, then (for items with a legacy identity or an XML-only
+ * title) the legacy external_id, the legacy hash and the XML-title hash.
+ */
+async function isKnownArticle(lookup: DedupLookup, item: DedupItem): Promise<boolean> {
+  const { article, hash } = item;
+  if (await lookup.hasDedupHash(hash)) return true;
+  // An edited title changes the hash but keeps the guid; external_id is unique.
+  if (await lookup.hasExternalId(article.external_id)) return true;
+  if (article.legacy || article.xml_title) return isLegacyDuplicate(lookup, item);
+  return false;
 }
 
 /**
@@ -154,25 +190,80 @@ async function fetchFeedText(url: string, options: FetchAndIngestOptions): Promi
  * XML-only decoding) keep their earlier external_id and/or title hash;
  * neither is rewritten, so look both up as well.
  */
-async function isLegacyDuplicate(
-  db: DbClient,
-  legacy: LegacyArticleIdentity | undefined,
-  xmlTitle: string | undefined,
-  url: string,
-  externalId: string,
-  hash: string,
-): Promise<boolean> {
-  let legacyHash: string | null = null;
+async function isLegacyDuplicate(lookup: DedupLookup, item: DedupItem): Promise<boolean> {
+  const { article, hash, legacyHash, xmlHash } = item;
+  const legacy = article.legacy;
   if (legacy) {
-    if (legacy.external_id !== externalId && await db.getArticleByExternalId(legacy.external_id)) return true;
-    legacyHash = await generateArticleHash(legacy.title, legacy.url);
-    if (legacyHash !== hash && await db.getDedupHash(legacyHash)) return true;
+    if (legacy.external_id !== article.external_id && await lookup.hasExternalId(legacy.external_id)) return true;
+    if (legacyHash !== null && legacyHash !== hash && await lookup.hasDedupHash(legacyHash)) return true;
   }
-  if (xmlTitle) {
-    const xmlHash = await generateArticleHash(xmlTitle, url);
-    if (xmlHash !== hash && xmlHash !== legacyHash && await db.getDedupHash(xmlHash)) return true;
-  }
+  if (xmlHash !== null && xmlHash !== hash && xmlHash !== legacyHash && await lookup.hasDedupHash(xmlHash)) return true;
   return false;
+}
+
+/** One D1 query per check, as before. Used when the client has no batch lookups. */
+function perItemDedupLookup(db: Pick<DbClient, 'getDedupHash' | 'getArticleByExternalId'>): DedupLookup {
+  return {
+    hasDedupHash: async (hash) => Boolean(await db.getDedupHash(hash)),
+    hasExternalId: async (externalId) => Boolean(await db.getArticleByExternalId(externalId)),
+    recordInserted: () => {}, // the next lookup reads the database, which already has the row
+  };
+}
+
+type BatchDedupClient = Pick<DbClient, 'getDedupHash' | 'getArticleByExternalId' | 'findExistingDedupHashes' | 'findExistingExternalIds'>;
+
+function hasBatchedDedupLookups(db: object): db is BatchDedupClient {
+  const c = db as Partial<BatchDedupClient>;
+  return typeof c.findExistingDedupHashes === 'function' && typeof c.findExistingExternalIds === 'function';
+}
+
+/**
+ * Prefetches, in two rounds of chunked IN-list queries, every key the checks
+ * can ask about, then answers from memory: first all items' hashes; then, only
+ * for items whose hash is not stored, their external_ids (current and legacy)
+ * and their legacy and XML-title hashes. Rows stored later in this run are
+ * added through recordInserted. A key outside the prefetched sets (which the
+ * check order should never produce) falls back to a per-item query, so an
+ * answer is never guessed.
+ */
+async function batchedDedupLookup(db: BatchDedupClient, items: DedupItem[]): Promise<DedupLookup> {
+  const hashUniverse = new Set(items.map((i) => i.hash));
+  const storedHashes = await db.findExistingDedupHashes([...hashUniverse]);
+
+  const unresolved = items.filter((i) => !storedHashes.has(i.hash));
+  const idUniverse = new Set<string>();
+  const variantHashes = new Set<string>();
+  for (const i of unresolved) {
+    idUniverse.add(i.article.external_id);
+    if (i.article.legacy) idUniverse.add(i.article.legacy.external_id);
+    if (i.legacyHash !== null && !hashUniverse.has(i.legacyHash)) variantHashes.add(i.legacyHash);
+    if (i.xmlHash !== null && !hashUniverse.has(i.xmlHash)) variantHashes.add(i.xmlHash);
+  }
+  const [storedIds, storedVariants] = await Promise.all([
+    db.findExistingExternalIds([...idUniverse]),
+    db.findExistingDedupHashes([...variantHashes]),
+  ]);
+  for (const h of variantHashes) hashUniverse.add(h);
+  for (const h of storedVariants) storedHashes.add(h);
+
+  const insertedHashes = new Set<string>();
+  const insertedIds = new Set<string>();
+  return {
+    async hasDedupHash(hash) {
+      if (insertedHashes.has(hash)) return true;
+      if (hashUniverse.has(hash)) return storedHashes.has(hash);
+      return Boolean(await db.getDedupHash(hash));
+    },
+    async hasExternalId(externalId) {
+      if (insertedIds.has(externalId)) return true;
+      if (idUniverse.has(externalId)) return storedIds.has(externalId);
+      return Boolean(await db.getArticleByExternalId(externalId));
+    },
+    recordInserted(hash, externalId) {
+      insertedHashes.add(hash);
+      insertedIds.add(externalId);
+    },
+  };
 }
 
 /**
