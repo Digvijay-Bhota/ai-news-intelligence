@@ -451,4 +451,77 @@ Rollback targets are backend `54f4d8da-71ff-4bf3-ab4c-26ba417970b3` and frontend
   `completed` run status can mask failures inside individual stages.
 - No D1 Time Travel restore or rollback was required.
 
+### 2026-12-11 — release of `8c896c882b6c00d203572f263c6a8642ce09e221` (release 2)
+
+Released PRs #40, #41 and #42 (telemetry code, telemetry OFF) with migration 0016. Workers CI and
+Frontend CI passed on the exact commit (push to `main`; Workers: 53 files / 815 tests, ledger
+4 files / 64 tests, every discovered test file executed). Deployed manually with Wrangler
+3.114.17 from a clean, locked worktree pinned to the exact commit. Times are UTC.
+
+**Source and pre-release state** (read-only unless noted):
+
+- Commit `8c896c882b6c00d203572f263c6a8642ce09e221`. PRs merged to `main` since the previous
+  release (`11de28f`), in order:
+
+  | PR | Merge commit | Change |
+  |---|---|---|
+  | #43 | `1018a0514a77bfb861b226faa0f34197df28f146` | CI only: Workers tests in batches of 2 files, with a test-file guard |
+  | #42 | `3a053b4563d6dbf5767b8e6492079529ae6e5a54` | Gemini attempt telemetry (`gemini_attempts`, migration 0016), off by default |
+  | #44 | `b4229b2a5236fe2bd4121fd0eecb690eec466a98` | Docs only: release record for `11de28f` |
+  | #40 | `06c322a0f4a2abf84d50dfd19ca9fbc090db282b` | Ground stored briefs on their own article IDs; `generated_at` reports `updated_at` |
+  | #41 | `8c896c882b6c00d203572f263c6a8642ce09e221` | Remove brief-stage table existence checks in the orchestrator |
+
+- Before deploy, backend served `ead53f80-98b5-416c-b397-d3c714ac59a2` and frontend served
+  `d9c20ce6-5a3a-4c76-afe7-3b9440673fff`, each at 100%.
+- `frontend/` is unchanged between `11de28f` and this commit, so the frontend was not
+  redeployed.
+- `workers/wrangler.toml` is unchanged since `11de28f`: the same 14 `[vars]`, no
+  `GEMINI_TELEMETRY_ENABLED`, no `[env.*]`. `wrangler deploy --dry-run` listed only KV `CACHE`,
+  D1 `DB` and those 14 vars. Required secret names were present (values not read).
+- Migration 0016 creates only `gemini_attempts` and `idx_gemini_attempts_day` (both
+  `IF NOT EXISTS`), identical to `d1/schema.sql`. Read-only pre-check: neither existed.
+- Baseline: pipeline jobs `5853`–`5856` (08:00–11:00) all `completed` with no error.
+- D1 recovery bookmark captured at 2026-12-11T11:05:22Z, before the migration:
+  `00000b58-0000000a-0000513e-36d52c1971372faefcb7687c88ba3746` (not restored).
+
+**Changes and deployment** (scheduled outside minutes 55–05, away from the hourly cron):
+
+| Step | Time (UTC) | Before | After |
+|---|---|---|---|
+| Migration 0016 | 11:05:33 | table and index absent | `gemini_attempts` and `idx_gemini_attempts_day` present; `COUNT(*)` 0 |
+| Backend deploy | 11:05:59 | `ead53f80-98b5-416c-b397-d3c714ac59a2` | `f911ec1b-1c4d-4169-8791-4efd1cd9e7b1` (100%) |
+| Frontend deploy | — | `d9c20ce6-5a3a-4c76-afe7-3b9440673fff` | Not redeployed; frontend code unchanged |
+
+Deployment used the top-level Worker configuration, with no `--env`. Rollback target is backend
+`ead53f80-98b5-416c-b397-d3c714ac59a2` (see E). Migration 0016 is additive and stays in place
+on rollback.
+
+**Verification after deployment**:
+
+- `wrangler deployments list`: `f911ec1b-1c4d-4169-8791-4efd1cd9e7b1` at 100%.
+  `GET /api/v1/health` returned HTTP 200 / healthy.
+- One frontend `/events/<hash>` page and the backend `/api/v1/events/<hash>` for the same event
+  returned HTTP 200 with `brief`, `brief_metadata` and `latest_attempt`. `generated_at` now
+  equals the brief row's `updated_at` (PR #40).
+- The first scheduled run on the new backend was job `5857`. It ran from 12:00:07Z to 12:00:34Z
+  with status `completed`, no `error_message`, and `failed_stage: null`. Sources: Ars Technica
+  healthy (parsed 20, inserted 1), The Verge healthy (parsed 10, inserted 0), TechCrunch down
+  (`Forbidden`, pre-existing). Processing: 1 attempted, 1 succeeded. Briefs: 5 events, 1
+  generated, 0 failed, deferred or in progress. Stale jobs recovered: 0.
+- `source_health`: 2 healthy, 1 down (TechCrunch, unchanged). `MAX(articles_raw.created_at)`
+  advanced to 12:00:09Z.
+- **Telemetry OFF confirmed:** `SELECT COUNT(*) FROM gemini_attempts` returned 0 after job
+  `5857`, which made Gemini calls.
+
+**Still pending**:
+
+- Enabling Gemini telemetry: add `GEMINI_TELEMETRY_ENABLED = "true"` under `[vars]` in
+  `workers/wrangler.toml` through a reviewed PR, then redeploy (see *Migration 0016* above).
+
+**Observations**:
+
+- Known pre-existing conditions, not caused by this release: TechCrunch fetches fail with
+  `Forbidden`; a `completed` run status can mask failures inside individual stages.
+- No D1 Time Travel restore or rollback was required.
+
 Record each future release here in the same form.
