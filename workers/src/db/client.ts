@@ -69,6 +69,28 @@ export class DbClient {
     return r.results ?? [];
   }
 
+  /**
+   * Active sources as served by GET /api/v1/sources: the same columns and order
+   * as listSources, except that `last_fetched_at` is the time of the source's
+   * last SUCCESSFUL feed fetch (source_health.last_success_at), or null if it
+   * has never been fetched successfully. sources.last_fetched_at is never
+   * written by the pipeline, so it is not used.
+   */
+  async listSourcesForApi(): Promise<Source[]> {
+    const r = await this.db
+      .prepare(
+        `SELECT s.id, s.name, s.feed_url, s.base_url, s.source_type, s.reliability_score,
+                s.fetch_interval_minutes, s.active, h.last_success_at AS last_fetched_at,
+                s.created_at, s.updated_at
+         FROM sources s
+         LEFT JOIN source_health h ON h.source_id = s.id
+         WHERE s.active = 1
+         ORDER BY s.name`
+      )
+      .all<Source>();
+    return r.results ?? [];
+  }
+
   async getSourceById(id: number): Promise<Source | null> {
     return this.db.prepare('SELECT * FROM sources WHERE id = ?1').bind(id).first<Source>();
   }
@@ -757,19 +779,22 @@ export class DbClient {
     last_success_at?: number | null,
     last_failure_at?: number | null,
     consecutive_failures: number,
-    error_message: string | null
+    error_message: string | null,
+    /** Duration of this check's feed request; omitted keeps the stored value. */
+    response_time_ms?: number | null
   }): Promise<void> {
     const now = Math.floor(Date.now() / 1000);
     await this.db
       .prepare(
-        `INSERT INTO source_health (source_id, status, last_success_at, last_failure_at, consecutive_failures, error_message, checked_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+        `INSERT INTO source_health (source_id, status, last_success_at, last_failure_at, consecutive_failures, error_message, response_time_ms, checked_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?8, ?7)
          ON CONFLICT(source_id) DO UPDATE SET
            status = excluded.status,
            last_success_at = excluded.last_success_at,
            last_failure_at = excluded.last_failure_at,
            consecutive_failures = excluded.consecutive_failures,
            error_message = excluded.error_message,
+           response_time_ms = CASE WHEN ?9 = 1 THEN excluded.response_time_ms ELSE source_health.response_time_ms END,
            checked_at = excluded.checked_at`
       )
       .bind(
@@ -779,7 +804,9 @@ export class DbClient {
         data.last_failure_at ?? null,
         data.consecutive_failures,
         data.error_message,
-        now
+        now,
+        data.response_time_ms ?? null,
+        data.response_time_ms === undefined ? 0 : 1
       )
       .run();
   }

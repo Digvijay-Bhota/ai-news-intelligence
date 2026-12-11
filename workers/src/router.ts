@@ -614,7 +614,7 @@ async function handleGetSources(_request: Request, env: Env): Promise<Response> 
   const cacheKey = generateCacheKey('sources', {});
   const sources = await withCache(
     cacheKey,
-    () => createDbClient(env).listSources(),
+    () => createDbClient(env).listSourcesForApi(),
     env,
     300
   );
