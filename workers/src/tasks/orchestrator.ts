@@ -220,8 +220,8 @@ export async function runPipeline(env: Env): Promise<void> {
     const briefs: NonNullable<PipelineRunSummary['briefs']> = { state: 'skipped', events: 0, generated: 0, failed: 0, deferred: 0, in_progress: 0 };
     summary.briefs = briefs;
     try {
-      const tableReady = typeof db.hasEventBriefsTable === 'function' ? await db.hasEventBriefsTable() : true;
-      if (tableReady && typeof db.getRecentActiveEvents === 'function') {
+      const tableReady = await db.hasEventBriefsTable();
+      if (tableReady) {
         const activeEvents = await db.getRecentActiveEvents(5);
         briefs.state = 'ran';
         if (Array.isArray(activeEvents)) {
