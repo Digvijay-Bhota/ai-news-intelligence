@@ -524,7 +524,8 @@ async function handleGenerateEventBrief(_request: Request, env: Env, hash: strin
     brief_metadata: {
       version: briefRow.version,
       status: briefRow.status,
-      generated_at: briefRow.created_at,
+      // updated_at, as in the GET handler: the row is created as a 'generating' lease and completed later.
+      generated_at: briefRow.updated_at,
       model: briefRow.model,
       article_fingerprint: briefRow.article_fingerprint,
       article_count: briefRow.article_count,

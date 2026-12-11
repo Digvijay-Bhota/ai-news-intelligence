@@ -10,7 +10,7 @@ import { generateAndSaveNarrativeDelta } from '../src/tasks/narrative-delta-gene
 import { generateAndSaveClaimComparisons } from '../src/tasks/claim-comparison-generator';
 import { GeminiDeferredError, resetModelRouterMemory } from '../src/tasks/model-router';
 import { runPipeline } from '../src/tasks/orchestrator';
-import { buildSignedRequest } from '../src/utils/hmac';
+import { buildSignedRequest, sha256Hex } from '../src/utils/hmac';
 import { createMockEnv, TEST_SECRET } from './setup';
 import type { ArticleRaw, Env, EventBrief, EventBriefRow } from '../src/types';
 
@@ -1082,5 +1082,62 @@ describe('Daily Briefing Last-Known-Good Reliability (D1 Integration)', () => {
       article_fingerprint: 'fp-v2-failed',
     });
     expect(JSON.stringify(body.data)).not.toContain('CORRUPT ONLY COMPLETED');
+  });
+
+  it('Case 7d: Direct brief generation reports generated_at as the stored updated_at, not the lease created_at', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const { eventId, hash, articleIds } = await seedEvent(bindings.DB, { articleCount: 2, publishedAt: now - 1200 });
+    const detail = await createDbClient(env).getEventDetailByHash(hash);
+    const fingerprint = await computeArticleFingerprint(eventId, detail!.articles);
+
+    // An earlier failed attempt on the same fingerprint: the retry reuses this row, so its
+    // created_at stays at now-600 while updated_at moves to the completion time.
+    await insertBrief(eventId, {
+      content: JSON.stringify({ error: 'earlier attempt failed' }),
+      fingerprint,
+      articleIds,
+      version: 1,
+      status: 'failed',
+      createdAt: now - 600,
+      errorMessage: 'Gemini API error (500)',
+    });
+
+    await bindings.DB
+      .prepare(
+        "INSERT OR REPLACE INTO pipeline_tokens (token_id, token_secret_hash, name, scopes, active) VALUES ('tok-lkg-brief', ?1, 'tok-lkg-brief', 'internal,admin', 1)"
+      )
+      .bind(await sha256Hex('lkg-brief-secret'))
+      .run();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async () =>
+        geminiSuccessResponse(JSON.parse(makeBriefJson('Directly generated brief', articleIds)))
+      )
+    );
+
+    const ts = Math.floor(Date.now() / 1000);
+    const req = await buildSignedRequest(
+      new Request(`http://localhost/api/v1/events/${hash}/brief`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Token-ID': 'tok-lkg-brief', 'X-Token-Secret': 'lkg-brief-secret' },
+      }),
+      TEST_SECRET,
+      `lkg-direct-${ts}-${Math.random()}`,
+      ts
+    );
+    const res = await route(req, env);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as EventResponseBody;
+    expect(body.data.brief?.summary).toBe('Directly generated brief');
+
+    const stored = await bindings.DB
+      .prepare('SELECT status, created_at, updated_at FROM event_briefs WHERE event_id = ?1 AND article_fingerprint = ?2')
+      .bind(eventId, fingerprint)
+      .first<{ status: string; created_at: number; updated_at: number }>();
+    expect(stored?.status).toBe('completed');
+    expect(stored?.created_at).toBe(now - 600);
+    expect(stored!.updated_at).toBeGreaterThan(stored!.created_at);
+    expect(body.data.brief_metadata?.status).toBe('completed');
+    expect(body.data.brief_metadata?.generated_at).toBe(stored!.updated_at);
   });
 });
