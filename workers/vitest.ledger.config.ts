@@ -11,7 +11,7 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
-    ...(isCI ? { maxWorkers: 2 } : {}),
+    ...(isCI ? { minWorkers: 1, maxWorkers: 2 } : {}),
     include: ['tests/gemini-quality-eval-ledger*.test.ts', 'tests/gemini-quality-comparison-runner*.test.ts'],
   },
 });
