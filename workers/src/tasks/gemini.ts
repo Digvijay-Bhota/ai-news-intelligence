@@ -4,6 +4,7 @@
 
 import type { Env, EventBrief } from '../types';
 import { geminiErrorFromResponse, geminiNetworkError, GeminiOutputValidationError } from './gemini-errors';
+import { startGeminiRequestCapture } from './gemini-telemetry';
 import { DEFAULT_ROUTES, type AllowedModel } from './model-router';
 import { formatSandboxedArticleCollection, PROMPT_SANDBOX_SECURITY_RULES } from './prompt-sandbox';
 
@@ -11,37 +12,48 @@ import { formatSandboxedArticleCollection, PROMPT_SANDBOX_SECURITY_RULES } from 
  * Sends one generateContent request and returns the candidate text. Non-OK
  * responses throw a GeminiApiError carrying the structured error details.
  * Retries and model fallback are handled by runGeminiTask, not here.
+ *
+ * This is the only place a Gemini request is sent, so it is where attempt
+ * telemetry records the HTTP status, timing and usageMetadata token counts
+ * (see gemini-telemetry.ts). Capture never changes the request or the result.
  */
 export async function requestGeminiText(env: Pick<Env, 'GEMINI_API_KEY'>, model: AllowedModel, prompt: string): Promise<string> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${env.GEMINI_API_KEY}`;
 
-  let response: Response;
+  const capture = startGeminiRequestCapture();
   try {
-    response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          responseMimeType: 'application/json',
-        },
-      }),
-    });
-  } catch {
-    throw geminiNetworkError(model);
-  }
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            responseMimeType: 'application/json',
+          },
+        }),
+      });
+    } catch {
+      throw geminiNetworkError(model);
+    }
+    capture.response(response.status);
 
-  if (!response.ok) {
-    throw await geminiErrorFromResponse(response, model);
-  }
+    if (!response.ok) {
+      throw await geminiErrorFromResponse(response, model);
+    }
 
-  const data = (await response.json()) as any;
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    const data = (await response.json()) as any;
+    capture.body(data);
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
 
-  if (typeof text !== 'string') {
-    throw new GeminiOutputValidationError('Invalid response structure from Gemini API');
+    if (typeof text !== 'string') {
+      throw new GeminiOutputValidationError('Invalid response structure from Gemini API');
+    }
+    return text;
+  } finally {
+    capture.end();
   }
-  return text;
 }
 
 /** Parses model JSON output, tolerating a surrounding markdown code fence. */

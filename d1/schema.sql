@@ -490,3 +490,34 @@ CREATE TABLE IF NOT EXISTS gemini_escalation_budget (
     updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
     PRIMARY KEY (bucket_date, model)
 );
+
+-- Migration 0016: Gemini attempt telemetry (see d1/migrations/0016_gemini_attempts.sql)
+-- One row per outbound Gemini request. No prompt, article, output, key or error text.
+-- Token columns are NULL when unknown. pacific_date is computed by the Worker.
+-- Rows older than 30 Pacific days are pruned. Off by default: written only when
+-- GEMINI_TELEMETRY_ENABLED = 'true'.
+
+CREATE TABLE IF NOT EXISTS gemini_attempts (
+  id INTEGER PRIMARY KEY,
+  correlation_id TEXT NOT NULL,
+  task TEXT NOT NULL,
+  model TEXT NOT NULL,
+  attempt_number INTEGER NOT NULL,
+  pacific_date TEXT NOT NULL,
+  started_at_ms INTEGER NOT NULL,
+  finished_at_ms INTEGER NOT NULL,
+  latency_ms INTEGER NOT NULL,
+  http_status INTEGER,
+  error_class TEXT,
+  outcome TEXT NOT NULL,
+  prompt_tokens INTEGER,
+  completion_tokens INTEGER,
+  total_tokens INTEGER,
+  thoughts_tokens INTEGER,
+  is_escalation INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_gemini_attempts_day ON gemini_attempts(
+  pacific_date, task, model, outcome, is_escalation, http_status, error_class,
+  prompt_tokens, completion_tokens, total_tokens, thoughts_tokens
+);

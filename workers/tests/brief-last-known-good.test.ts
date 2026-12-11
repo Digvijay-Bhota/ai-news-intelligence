@@ -3,14 +3,14 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 // @ts-expect-error -- untyped pool runtime module
 import { env as workerEnv } from 'cloudflare:test-internal';
 import schemaSql from '../../d1/schema.sql?raw';
-import { createDbClient } from '../src/db/client';
+import { COMPLETED_BRIEF_FALLBACK_LIMIT, createDbClient } from '../src/db/client';
 import { route } from '../src/router';
-import { computeArticleFingerprint, generateAndSaveEventBrief } from '../src/tasks/brief-generator';
+import { computeArticleFingerprint, generateAndSaveEventBrief, parseStoredEventBrief } from '../src/tasks/brief-generator';
 import { generateAndSaveNarrativeDelta } from '../src/tasks/narrative-delta-generator';
 import { generateAndSaveClaimComparisons } from '../src/tasks/claim-comparison-generator';
 import { GeminiDeferredError, resetModelRouterMemory } from '../src/tasks/model-router';
 import { runPipeline } from '../src/tasks/orchestrator';
-import { buildSignedRequest } from '../src/utils/hmac';
+import { buildSignedRequest, sha256Hex } from '../src/utils/hmac';
 import { createMockEnv, TEST_SECRET } from './setup';
 import type { ArticleRaw, Env, EventBrief, EventBriefRow } from '../src/types';
 
@@ -31,6 +31,11 @@ async function signedRequest(path: string, method = 'GET'): Promise<Request> {
     headers: { 'Content-Type': 'application/json' },
   });
   return buildSignedRequest(req, TEST_SECRET, `lkg-nonce-${ts}-${Math.random()}`, ts);
+}
+
+/** Parses a stored brief against the article IDs saved on its own row. */
+function parseStoredRow(row: EventBriefRow): EventBrief | null {
+  return parseStoredEventBrief(row.content, new Set(JSON.parse(row.article_ids) as number[]));
 }
 
 function makeBriefJson(summary: string, articleIds: number[]): string {
@@ -301,7 +306,7 @@ describe('Daily Briefing Last-Known-Good Reliability (D1 Integration)', () => {
     expect(JSON.stringify(body.data)).not.toContain('secret prompt leaked');
 
     // Sanity check direct DbClient method as well
-    const state = await db.getEventBriefState(eventId);
+    const state = await db.getEventBriefState(eventId, parseStoredRow);
     expect(state.latestCompleted?.version).toBe(1);
     expect(state.latestAttempt?.version).toBe(2);
   });
@@ -487,7 +492,7 @@ describe('Daily Briefing Last-Known-Good Reliability (D1 Integration)', () => {
 
     const db = createDbClient(env);
     const prepareSpy = vi.spyOn(bindings.DB, 'prepare');
-    const state = await db.getEventBriefState(eventId);
+    const state = await db.getEventBriefState(eventId, parseStoredRow);
     expect(prepareSpy).toHaveBeenCalledTimes(1);
     prepareSpy.mockRestore();
 
@@ -552,7 +557,7 @@ describe('Daily Briefing Last-Known-Good Reliability (D1 Integration)', () => {
     await expect(generateAndSaveEventBrief(env, eventMeta, allArticles)).rejects.toBeInstanceOf(GeminiDeferredError);
 
     const db = createDbClient(env);
-    const afterDefer = await db.getEventBriefState(eventId);
+    const afterDefer = await db.getEventBriefState(eventId, parseStoredRow);
     expect(afterDefer.latestCompleted?.version).toBe(1);
     expect(afterDefer.latestAttempt?.version).toBe(2);
     expect(afterDefer.latestAttempt?.status).toBe('deferred');
@@ -629,7 +634,7 @@ describe('Daily Briefing Last-Known-Good Reliability (D1 Integration)', () => {
 
     await runPipeline(env);
 
-    const recoveredState = await db.getEventBriefState(eventId);
+    const recoveredState = await db.getEventBriefState(eventId, parseStoredRow);
     expect(recoveredState.latestAttempt?.version).toBe(2);
     expect(recoveredState.latestAttempt?.status).toBe('completed');
     expect(recoveredState.latestCompleted?.version).toBe(2);
@@ -744,7 +749,7 @@ describe('Daily Briefing Last-Known-Good Reliability (D1 Integration)', () => {
     await runPipeline(env);
 
     const db = createDbClient(env);
-    const state = await db.getEventBriefState(eventId);
+    const state = await db.getEventBriefState(eventId, parseStoredRow);
     expect(state.latestCompleted?.version).toBe(3);
     expect(state.latestAttempt?.version).toBe(3);
 
@@ -783,10 +788,12 @@ describe('Daily Briefing Last-Known-Good Reliability (D1 Integration)', () => {
 
     const db = createDbClient(env);
     const prepareSpy = vi.spyOn(bindings.DB, 'prepare');
-    const state = await db.getEventBriefState(jsonCorruptEvent.eventId);
-    expect(prepareSpy).toHaveBeenCalledTimes(1);
+    const state = await db.getEventBriefState(jsonCorruptEvent.eventId, parseStoredRow);
+    // Newest completed (v2) fails to parse, so exactly one fallback query loads older rows.
+    expect(prepareSpy).toHaveBeenCalledTimes(2);
     prepareSpy.mockRestore();
-    expect(state.completedCandidates).toHaveLength(2);
+    expect(state.latestCompleted?.version).toBe(2);
+    expect(state.served?.row.version).toBe(1);
 
     const res1 = await route(await signedRequest(`/api/v1/events/${jsonCorruptEvent.hash}`), env);
     expect(res1.status).toBe(200);
@@ -885,5 +892,252 @@ describe('Daily Briefing Last-Known-Good Reliability (D1 Integration)', () => {
     expect(body3.data.latest_attempt?.version).toBe(2);
     expect(body3.data.latest_attempt?.status).toBe('completed');
     expect(body3.data.latest_attempt?.article_fingerprint).toBe('fp-v2-bad');
+  });
+
+  type EventResponseBody = {
+    data: {
+      brief: EventBrief | null;
+      brief_metadata: { version: number; status: string; generated_at: number | null } | null;
+      latest_attempt: { version: number; status: string; article_fingerprint: string | null; error_class: string | null } | null;
+    };
+  };
+
+  async function insertBrief(
+    eventId: number,
+    row: {
+      content: string;
+      fingerprint: string;
+      articleIds: number[];
+      version: number;
+      status: string;
+      createdAt: number;
+      updatedAt?: number;
+      errorMessage?: string | null;
+    }
+  ): Promise<void> {
+    await bindings.DB
+      .prepare(
+        `INSERT INTO event_briefs (event_id, content, article_fingerprint, article_ids, source_count, article_count, model, version, status, error_message, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, 2, ?5, 'gemini-3.5-flash-lite', ?6, ?7, ?8, ?9, ?10)`
+      )
+      .bind(
+        eventId,
+        row.content,
+        row.fingerprint,
+        JSON.stringify(row.articleIds),
+        row.articleIds.length,
+        row.version,
+        row.status,
+        row.errorMessage ?? null,
+        row.createdAt,
+        row.updatedAt ?? row.createdAt
+      )
+      .run();
+  }
+
+  it('Case 7a: Serves an older valid brief whose cited article is no longer in the event article list, grounded on its stored article IDs', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const { eventId, hash, articleIds, sourceIds } = await seedEvent(bindings.DB, { articleCount: 2, publishedAt: now - 1200 });
+
+    // v1 was generated (lease at now-900, completed at now-850) citing both articles.
+    await insertBrief(eventId, {
+      content: makeBriefJson('Version 1 cites an article that later left the event', articleIds),
+      fingerprint: 'fp-v1-grounded',
+      articleIds,
+      version: 1,
+      status: 'completed',
+      createdAt: now - 900,
+      updatedAt: now - 850,
+    });
+
+    // The first cited article leaves the event's current article list; a new one arrives.
+    await bindings.DB.prepare('DELETE FROM article_events WHERE article_raw_id = ?1').bind(articleIds[0]).run();
+    const newArticleId = await addArticleToEvent(bindings.DB, eventId, sourceIds[1], now - 100, 'replacement');
+    const detail = await createDbClient(env).getEventDetailByHash(hash);
+    const currentIds = detail!.articles.map((a) => a.id);
+    expect(currentIds).not.toContain(articleIds[0]);
+
+    // The newest completed v2 is corrupt, so v1 must be served from the fallback.
+    await insertBrief(eventId, {
+      content: '{corrupt-v2',
+      fingerprint: 'fp-v2-corrupt',
+      articleIds: [articleIds[1], newArticleId],
+      version: 2,
+      status: 'completed',
+      createdAt: now - 60,
+    });
+
+    const res = await route(await signedRequest(`/api/v1/events/${hash}`), env);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as EventResponseBody;
+    expect(body.data.brief?.summary).toBe('Version 1 cites an article that later left the event');
+    expect(body.data.brief?.source_references.map((r) => r.article_id)).toContain(articleIds[0]);
+    expect(body.data.brief_metadata?.version).toBe(1);
+    // generated_at is when the completed row was written (updated_at), not when its lease was created.
+    expect(body.data.brief_metadata?.generated_at).toBe(now - 850);
+    expect(body.data.latest_attempt?.version).toBe(2);
+    expect(body.data.latest_attempt?.article_fingerprint).toBe('fp-v2-corrupt');
+  });
+
+  it(`Case 7b: Falls back past more than the old limit of 10 invalid completed rows, bounded at newest + ${COMPLETED_BRIEF_FALLBACK_LIMIT} older rows`, async () => {
+    const now = Math.floor(Date.now() / 1000);
+
+    // Seeds a valid v1 followed by `invalidCount` corrupt completed versions (the newest is the last one).
+    async function seedInvalidRun(invalidCount: number) {
+      const seeded = await seedEvent(bindings.DB, { articleCount: 2, publishedAt: now - 5000 });
+      await insertBrief(seeded.eventId, {
+        content: makeBriefJson(`Valid v1 behind ${invalidCount} invalid rows`, seeded.articleIds),
+        fingerprint: 'fp-valid-v1',
+        articleIds: seeded.articleIds,
+        version: 1,
+        status: 'completed',
+        createdAt: now - 4000,
+      });
+      for (let i = 0; i < invalidCount; i++) {
+        await insertBrief(seeded.eventId, {
+          content: i % 2 === 0 ? `{corrupt-${i}` : makeBriefJson(`UNGROUNDED ${i} SHOULD NOT SHOW`, [999999]),
+          fingerprint: `fp-invalid-${i}`,
+          articleIds: seeded.articleIds,
+          version: i + 2,
+          status: 'completed',
+          createdAt: now - 3000 + i,
+        });
+      }
+      return seeded;
+    }
+
+    // 12 invalid rows (more than the old LIMIT 10) before the valid one: still served,
+    // using the hot-path query plus one fallback query.
+    const beyondOldLimit = await seedInvalidRun(12);
+    const prepareSpy = vi.spyOn(bindings.DB, 'prepare');
+    const state = await createDbClient(env).getEventBriefState(beyondOldLimit.eventId, parseStoredRow);
+    expect(prepareSpy).toHaveBeenCalledTimes(2);
+    prepareSpy.mockRestore();
+    expect(state.served?.row.version).toBe(1);
+    expect(state.latestCompleted?.version).toBe(13);
+
+    const res1 = await route(await signedRequest(`/api/v1/events/${beyondOldLimit.hash}`), env);
+    const body1 = (await res1.json()) as EventResponseBody;
+    expect(body1.data.brief?.summary).toBe('Valid v1 behind 12 invalid rows');
+    expect(body1.data.brief_metadata?.version).toBe(1);
+    expect(body1.data.latest_attempt?.version).toBe(13);
+
+    // At the bound: the newest row plus COMPLETED_BRIEF_FALLBACK_LIMIT older rows are checked,
+    // so a valid row right behind newest + (LIMIT - 1) invalid rows is still served...
+    const atBound = await seedInvalidRun(COMPLETED_BRIEF_FALLBACK_LIMIT);
+    const res2 = await route(await signedRequest(`/api/v1/events/${atBound.hash}`), env);
+    const body2 = (await res2.json()) as EventResponseBody;
+    expect(body2.data.brief?.summary).toBe(`Valid v1 behind ${COMPLETED_BRIEF_FALLBACK_LIMIT} invalid rows`);
+
+    // ...and one more invalid row puts it out of reach: brief is null, latest_attempt stays.
+    const pastBound = await seedInvalidRun(COMPLETED_BRIEF_FALLBACK_LIMIT + 1);
+    const res3 = await route(await signedRequest(`/api/v1/events/${pastBound.hash}`), env);
+    expect(res3.status).toBe(200);
+    const body3 = (await res3.json()) as EventResponseBody;
+    expect(body3.data.brief).toBeNull();
+    expect(body3.data.brief_metadata).toBeNull();
+    expect(body3.data.latest_attempt?.version).toBe(COMPLETED_BRIEF_FALLBACK_LIMIT + 2);
+    expect(JSON.stringify(body3.data)).not.toContain('SHOULD NOT SHOW');
+  });
+
+  it('Case 7c: A corrupt latest completed brief with no valid fallback returns brief: null with latest_attempt intact', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const { eventId, hash, articleIds } = await seedEvent(bindings.DB, { articleCount: 2, publishedAt: now - 900 });
+
+    // The only completed row is corrupt; a later v2 attempt failed.
+    await insertBrief(eventId, {
+      content: '{"summary": "CORRUPT ONLY COMPLETED',
+      fingerprint: 'fp-v1-corrupt',
+      articleIds,
+      version: 1,
+      status: 'completed',
+      createdAt: now - 600,
+    });
+    await insertBrief(eventId, {
+      content: JSON.stringify({ error: 'v2 failed' }),
+      fingerprint: 'fp-v2-failed',
+      articleIds,
+      version: 2,
+      status: 'failed',
+      createdAt: now - 60,
+      errorMessage: 'Gemini API error (500)',
+    });
+
+    const state = await createDbClient(env).getEventBriefState(eventId, parseStoredRow);
+    expect(state.served).toBeNull();
+    expect(state.latestCompleted?.version).toBe(1);
+    expect(state.latestAttempt?.version).toBe(2);
+
+    const res = await route(await signedRequest(`/api/v1/events/${hash}`), env);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as EventResponseBody;
+    expect(body.data.brief).toBeNull();
+    // With no servable brief, brief_metadata describes the failed attempt, never the corrupt row.
+    expect(body.data.brief_metadata?.status).toBe('failed');
+    expect(body.data.brief_metadata?.version).toBe(2);
+    expect(body.data.latest_attempt).toMatchObject({
+      version: 2,
+      status: 'failed',
+      attempted_at: now - 60,
+      article_fingerprint: 'fp-v2-failed',
+    });
+    expect(JSON.stringify(body.data)).not.toContain('CORRUPT ONLY COMPLETED');
+  });
+
+  it('Case 7d: Direct brief generation reports generated_at as the stored updated_at, not the lease created_at', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const { eventId, hash, articleIds } = await seedEvent(bindings.DB, { articleCount: 2, publishedAt: now - 1200 });
+    const detail = await createDbClient(env).getEventDetailByHash(hash);
+    const fingerprint = await computeArticleFingerprint(eventId, detail!.articles);
+
+    // An earlier failed attempt on the same fingerprint: the retry reuses this row, so its
+    // created_at stays at now-600 while updated_at moves to the completion time.
+    await insertBrief(eventId, {
+      content: JSON.stringify({ error: 'earlier attempt failed' }),
+      fingerprint,
+      articleIds,
+      version: 1,
+      status: 'failed',
+      createdAt: now - 600,
+      errorMessage: 'Gemini API error (500)',
+    });
+
+    await bindings.DB
+      .prepare(
+        "INSERT OR REPLACE INTO pipeline_tokens (token_id, token_secret_hash, name, scopes, active) VALUES ('tok-lkg-brief', ?1, 'tok-lkg-brief', 'internal,admin', 1)"
+      )
+      .bind(await sha256Hex('lkg-brief-secret'))
+      .run();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async () =>
+        geminiSuccessResponse(JSON.parse(makeBriefJson('Directly generated brief', articleIds)))
+      )
+    );
+
+    const ts = Math.floor(Date.now() / 1000);
+    const req = await buildSignedRequest(
+      new Request(`http://localhost/api/v1/events/${hash}/brief`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Token-ID': 'tok-lkg-brief', 'X-Token-Secret': 'lkg-brief-secret' },
+      }),
+      TEST_SECRET,
+      `lkg-direct-${ts}-${Math.random()}`,
+      ts
+    );
+    const res = await route(req, env);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as EventResponseBody;
+    expect(body.data.brief?.summary).toBe('Directly generated brief');
+
+    const stored = await bindings.DB
+      .prepare('SELECT status, created_at, updated_at FROM event_briefs WHERE event_id = ?1 AND article_fingerprint = ?2')
+      .bind(eventId, fingerprint)
+      .first<{ status: string; created_at: number; updated_at: number }>();
+    expect(stored?.status).toBe('completed');
+    expect(stored?.created_at).toBe(now - 600);
+    expect(stored!.updated_at).toBeGreaterThan(stored!.created_at);
+    expect(body.data.brief_metadata?.status).toBe('completed');
+    expect(body.data.brief_metadata?.generated_at).toBe(stored!.updated_at);
   });
 });

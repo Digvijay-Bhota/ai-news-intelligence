@@ -267,9 +267,7 @@ export async function runPipeline(env: Env): Promise<void> {
               const previousCompletedBrief =
                 latestBrief && latestBrief.status === 'completed'
                   ? latestBrief
-                  : typeof db.getLatestCompletedEventBrief === 'function'
-                    ? await db.getLatestCompletedEventBrief(event.id)
-                    : null;
+                  : await db.getLatestCompletedEventBrief(event.id);
 
               const newBrief = await generateAndSaveEventBrief(
                 env,
