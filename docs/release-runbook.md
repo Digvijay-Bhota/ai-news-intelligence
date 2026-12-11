@@ -330,4 +330,67 @@ status updates described below.
 - Per-run D1 read accounting is not implemented; investigate separately if needed.
 - No D1 Time Travel restore or rollback was required.
 
+### 2026-12-11 — release of `11de28f37f1a3eab83e44627d3cf0283f1a6d606`
+
+Released "preserve last successful Daily Briefing" from PR #39. Workers CI and Frontend CI passed
+on the exact commit (push to `main`). Deployed manually with Wrangler 3.114.17 from a worktree
+pinned to the exact commit. Times are UTC.
+
+**Source and pre-release state**:
+
+- Commit `11de28f37f1a3eab83e44627d3cf0283f1a6d606` (PR #39).
+- Before deploy, backend served `54f4d8da-71ff-4bf3-ab4c-26ba417970b3` and frontend served
+  `f9633756-e3d8-4568-b2e2-0d61a2982aae`.
+- D1 recovery bookmark captured at 2026-12-11T09:38:09Z, before deployment:
+  `00000b51-0000000a-0000513e-633e43a9e41aa858af5e4f232c3236d5` (not restored).
+- No schema changes and no migration in this release.
+
+**Changes and deployment**:
+
+| Step | Time (UTC) | Before | After |
+|---|---|---|---|
+| Backend deploy | 09:40:37 | `54f4d8da-71ff-4bf3-ab4c-26ba417970b3` | `ead53f80-98b5-416c-b397-d3c714ac59a2` (100%) |
+| Frontend deploy | 09:41:48 | `f9633756-e3d8-4568-b2e2-0d61a2982aae` | `d9c20ce6-5a3a-4c76-afe7-3b9440673fff` (100%) |
+
+Rollback targets are backend `54f4d8da-71ff-4bf3-ab4c-26ba417970b3` and frontend
+`f9633756-e3d8-4568-b2e2-0d61a2982aae` (see E).
+
+**Verification after deployment** (read-only, from 10:02):
+
+- `wrangler deployments list`: the last backend deployment is
+  `ead53f80-98b5-416c-b397-d3c714ac59a2` at 100%, and the last frontend deployment is
+  `d9c20ce6-5a3a-4c76-afe7-3b9440673fff` at 100%.
+- The first scheduled run on the new backend was job `5855` (previous run `5854` at 09:00). It
+  ran from 10:00:07Z to 10:00:24Z with status `completed`, no `error_message`, and
+  `failed_stage: null`. Sources: Ars Technica healthy (parsed 20, inserted 0), The Verge healthy
+  (parsed 10, inserted 1), TechCrunch down (`Forbidden`, a known pre-existing condition).
+  Processing: 1 attempted, 1 succeeded. Briefs: 5 events, 1 generated, 0 failed, deferred or in
+  progress.
+- Fallback query (events whose newest brief is not completed but which have an older completed
+  brief): 0 rows, so the last-known-good fallback was not exercised against production data.
+- Public GET checks: backend `GET /api/v1/health` returned HTTP 200 / healthy (`GET /health` is
+  not a route and returns 404). Frontend `/`, `/events` and one `/events/<hash>` page returned
+  HTTP 200. The home page renders the Daily AI Briefing heading; its stories load client-side.
+  The event page rendered the event's title, summary and coverage details. The backend event
+  response for the same event served its completed version-1 brief (written by job `5855`) with
+  `brief_metadata` and a `latest_attempt` field.
+- Verification read about 2.3k D1 rows and wrote nothing.
+
+**Not deployed and still pending** after this release:
+
+- PR #40 (ground stored briefs on their own article IDs; also reports `updated_at` as
+  `generated_at`, which production still reports as the brief row's `created_at`).
+- PR #41 (remove brief-stage table existence checks in the orchestrator).
+- PR #42 (Gemini attempt telemetry): migration 0016 is not applied, and telemetry is off.
+- PR #43 (CI Vitest concurrency cap and test-file guard).
+
+**Observations**:
+
+- Frontend Wrangler commands print harmless "unexpected fields" warnings from the generated
+  configuration.
+- Known pre-existing conditions, not caused by this release: TechCrunch fetches fail with
+  `Forbidden`; the briefs stage often generates 0 briefs (it generated 1 in job `5855`); a
+  `completed` run status can mask failures inside individual stages.
+- No D1 Time Travel restore or rollback was required.
+
 Record each future release here in the same form.
