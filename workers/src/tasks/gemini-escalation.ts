@@ -18,6 +18,8 @@
  */
 
 import type { Env } from '../types';
+import { pacificBucketDate } from '../utils/pacific-date';
+import { runGeminiAttempt, runGeminiInvocation } from './gemini-telemetry';
 import {
   type AllowedModel,
   type AttemptRecord,
@@ -26,6 +28,7 @@ import {
   type TaskResult,
   getGeminiAttempts,
   getModelRoute,
+  isGeminiDeferredError,
   runGeminiTask,
 } from './model-router';
 
@@ -60,19 +63,7 @@ export function getEscalationDailyLimit(env: Pick<Env, 'GEMINI_ESCALATION_DAILY_
 }
 
 /** Pacific calendar date (YYYY-MM-DD) used as the daily bucket key. */
-export function pacificBucketDate(nowMs: number): string {
-  try {
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'America/Los_Angeles',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date(nowMs));
-  } catch {
-    // Conservative fallback: still a real calendar date, just not Pacific-shifted.
-    return new Date(nowMs).toISOString().slice(0, 10);
-  }
-}
+export { pacificBucketDate };
 
 /**
  * Every attempt actually made against the task's configured Lite route must
@@ -169,6 +160,17 @@ export async function runGeminiTaskWithEscalation<T>(
   attempt: (model: AllowedModel) => Promise<T>,
   deps?: RouterDeps
 ): Promise<EscalationResult<T>> {
+  // One telemetry invocation covers the Lite route and any escalation attempt
+  // (runGeminiTask joins it); telemetry never alters the outcome.
+  return runGeminiInvocation(task, () => runWithEscalation(env, task, attempt, deps), isGeminiDeferredError);
+}
+
+async function runWithEscalation<T>(
+  env: Env,
+  task: GeminiTask,
+  attempt: (model: AllowedModel) => Promise<T>,
+  deps?: RouterDeps
+): Promise<EscalationResult<T>> {
   try {
     const result = await runGeminiTask(env, task, attempt, deps);
     return { ...result, escalated: false };
@@ -197,7 +199,7 @@ export async function runGeminiTaskWithEscalation<T>(
     // One bounded, unretried attempt. Its output goes through the same
     // validation as every other model; a failure here (including another
     // invalid_output) is a real failure, never masked by the stronger model.
-    const value = await attempt(ESCALATION_MODEL);
+    const value = await runGeminiAttempt(ESCALATION_MODEL, true, () => attempt(ESCALATION_MODEL));
     return { value, model: ESCALATION_MODEL, attempts: attempts ?? [], escalated: true };
   }
 }

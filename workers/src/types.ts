@@ -42,6 +42,12 @@ export interface Env {
    * limit entirely and is uncapped per day (see that field's comment).
    */
   GEMINI_ESCALATION_DAILY_LIMIT?: string;
+  /**
+   * Kill switch for Gemini attempt telemetry (the gemini_attempts table, see
+   * gemini-telemetry.ts). Exactly "false" disables all capture and writes;
+   * unset or any other value leaves it on.
+   */
+  GEMINI_TELEMETRY_ENABLED?: string;
   PIPELINE_TOKEN_ID: string;
   ENVIRONMENT: string;
   CORS_ORIGIN: string;

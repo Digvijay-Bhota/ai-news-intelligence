@@ -39,7 +39,7 @@ hourly cron. Deploy the top-level configuration only.
 
 ## Migrations: how this project applies them
 
-Schema changes live in `d1/migrations/NNNN_*.sql` (0001–0015) and are applied **by hand** with
+Schema changes live in `d1/migrations/NNNN_*.sql` (0001–0016) and are applied **by hand** with
 `wrangler d1 execute --file`. `workers/wrangler.toml` sets no `migrations_dir`, and the project
 does not use Wrangler's migration tracking.
 
@@ -53,9 +53,43 @@ Read-only checks for recent migrations:
 | `0013_gemini_escalation_budget.sql` | creates table `gemini_escalation_budget` | `npx wrangler d1 execute ai-news-db --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND name='gemini_escalation_budget';"` | yes (`CREATE TABLE IF NOT EXISTS`) |
 | `0014_article_image_metadata.sql` | adds `articles_raw.image_url` and `articles_raw.image_credit` | `npx wrangler d1 execute ai-news-db --remote --command "PRAGMA table_info(articles_raw);"` | **no**: `ALTER TABLE ADD COLUMN` fails with `duplicate column name` the second time |
 | `0015_article_events_event_id_index.sql` | creates index `idx_article_events_event_id` on `article_events(event_id)` | `npx wrangler d1 execute ai-news-db --remote --command "SELECT name, sql FROM sqlite_master WHERE type='index' AND name='idx_article_events_event_id';"` | yes (`CREATE INDEX IF NOT EXISTS`) |
+| `0016_gemini_attempts.sql` | creates table `gemini_attempts` and index `idx_gemini_attempts_day` | `npx wrangler d1 execute ai-news-db --remote --command "SELECT type, name FROM sqlite_master WHERE name IN ('gemini_attempts','idx_gemini_attempts_day');"` (expect both rows) | yes (`IF NOT EXISTS`) |
 
 Run these from `workers/`, where `wrangler.toml` is. `ai-news-db` resolves to the
 `database_id` above through that file.
+
+### Migration 0016: Gemini attempt telemetry
+
+The backend records one row per Gemini HTTP attempt (task, model, outcome, HTTP status, error
+class, latency, token counts) in `gemini_attempts`. It stores no prompt, article text, model
+output, API key or error text. Rows are buffered in memory and written **once per cron run or
+HTTP request**, after the main work has finished, as one D1 batch that also deletes up to 1,000
+rows older than 14 Pacific days. An invocation without Gemini calls writes nothing.
+
+Rollout, in this order:
+
+1. Pre-check (read-only): the 0016 check in the table above returns no rows.
+2. Apply the migration (writes, separate approval):
+   `npx wrangler d1 execute ai-news-db --remote --file=../d1/migrations/0016_gemini_attempts.sql`
+3. Re-check (read-only): the same command now returns the table and the index.
+4. Deploy the backend (C, step 2).
+5. After the next hourly cron, one small read-only check (replace the date with today's Pacific date):
+   `npx wrangler d1 execute ai-news-db --remote --command "SELECT outcome, COUNT(*) FROM gemini_attempts WHERE pacific_date='<YYYY-MM-DD>' GROUP BY outcome;"`
+
+- **Code deployed before the migration:** the single telemetry write fails, is caught, and logs
+  `{"event":"gemini_telemetry_write_failed","rows":N}`. Ingestion, routing, cooldowns and
+  responses are unaffected. Apply the migration to start recording.
+- **Kill switch:** set the backend variable `GEMINI_TELEMETRY_ENABLED` to exactly `false` (in
+  `[vars]` of `workers/wrangler.toml`, then deploy; this is a production change and needs
+  approval). Capture and writes then stop entirely. Unset, or any other value, means on.
+- **Rollback:** roll back the Worker (E). The table is additive and inert for the previous
+  version, so leave it in place. Dropping it (`DROP TABLE IF EXISTS gemini_attempts;`, which
+  also drops its index) is a separate, explicitly approved write.
+- **Write budget (free tier: 100k rows written per day):** each attempt row costs 2 written
+  rows (table and index), and each pruned row 2 more. Worst case, with 240 attempts per run
+  every hour, is about 5,800 attempts per day, about 11.5k rows written, rising to about 23k
+  per day once pruning reaches steady state. Gemini daily-quota cooldowns keep the real
+  number well below this.
 
 ## A. Pre-deployment checks (all must pass)
 
