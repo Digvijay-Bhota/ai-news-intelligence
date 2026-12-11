@@ -179,4 +179,49 @@ describe('Ingestion of feeds stored by the pre-decoding parser (local D1)', () =
       { external_id: 'urn:example:e?x=1&y=2', title: 'Atom <b>bold</b> claim', url: 'https://news.example.test/e?a=1&b=2', summary: null },
     ]);
   });
+
+  it('dedupe safety: stored rows with pre-PR-4 HTML or CDATA entities in title are never re-inserted', async () => {
+    // Seed articles already stored by the prior parser (with HTML named/numeric entities
+    // and CDATA entities preserved verbatim) under distinct external_ids so ONLY title/URL
+    // dedup hashes can match when the updated parser decodes the re-fetched feed items.
+    const priorRows = [
+      {
+        external_id: 'prior-named-old-guid',
+        title: 'OpenAI & Apple\u2019s deal &ndash; update &nbsp; #1',
+        url: 'https://wire.example.test/html-named',
+      },
+      {
+        external_id: 'prior-cdata-old-guid',
+        title: 'Why OpenAI&#8217;s &amp; Apple&#8217;s deal matters &#8211; part 2',
+        url: 'https://wire.example.test/cdata-title',
+      },
+    ];
+    for (const row of priorRows) {
+      const inserted = await DB.prepare(
+        `INSERT INTO articles_raw (external_id, source_id, title, url, language, status)
+         VALUES (?1, ?2, ?3, ?4, 'en', 'processed') RETURNING id`
+      ).bind(row.external_id, sources.wire.id, row.title, row.url).first<{ id: number }>();
+      await DB.prepare("INSERT INTO dedup_hashes (hash, article_raw_id, hash_type) VALUES (?1, ?2, 'content')")
+        .bind(await generateArticleHash(row.title, row.url), inserted!.id).run();
+    }
+
+    const before = await snapshot();
+    const env = createMockEnv({ DB });
+    const refetchedFeed = `<rss version="2.0"><channel>
+      <item>
+        <title>OpenAI &amp; Apple&#8217;s deal &ndash; update &nbsp; #1</title>
+        <link>https://wire.example.test/html-named</link>
+        <guid>new-guid-1</guid>
+      </item>
+      <item>
+        <title><![CDATA[Why OpenAI&#8217;s &amp; Apple&#8217;s deal matters &#8211; part 2]]></title>
+        <link>https://wire.example.test/cdata-title</link>
+        <guid>new-guid-2</guid>
+      </item>
+    </channel></rss>`;
+    serveFeeds({ [RSS_URL]: refetchedFeed });
+
+    expect((await fetchAndIngest(env, sources.rss)).inserted).toBe(0);
+    expect(await snapshot()).toEqual(before);
+  });
 });
