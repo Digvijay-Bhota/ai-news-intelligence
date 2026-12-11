@@ -6,6 +6,7 @@ import type { Env, Source } from '../types';
 import { createDbClient, type DbClient } from '../db/client';
 import { generateArticleHash } from './normalization';
 import { extractArticleImageFields } from '../utils/article-image';
+import { decodeHtmlEntities } from '../utils/html-entities';
 import { CDATA_PATTERN, parseAttributes, xmlTextContent } from '../utils/image-extraction';
 
 /** external_id and hash inputs exactly as the parser stored them before XML entity decoding. */
@@ -27,6 +28,11 @@ export interface IngestedArticle {
    * external_id, title or URL; rows it stored are found through these values.
    */
   legacy?: LegacyArticleIdentity;
+  /**
+   * Present only when HTML entity / CDATA decoding changed `title` relative to
+   * the XML-only parser (`xmlTextContent`); rows stored by that parser match via hash.
+   */
+  xml_title?: string;
 }
 
 /** A NULL, empty or whitespace-only feed_url means the source has no feed to fetch. */
@@ -65,7 +71,10 @@ export async function fetchAndIngest(env: Env, source: Source): Promise<IngestRe
     // An edited title changes the hash but keeps the guid; external_id is unique.
     if (await db.getArticleByExternalId(article.external_id)) continue;
 
-    if (article.legacy && await isLegacyDuplicate(db, article.legacy, article.external_id, hash)) continue;
+    if (
+      (article.legacy || article.xml_title) &&
+      await isLegacyDuplicate(db, article.legacy, article.xml_title, article.url, article.external_id, hash)
+    ) continue;
 
     // Never throws: no eligible image (or any extraction error) means null fields.
     const image = extractArticleImageFields(article.raw_content, source.name);
@@ -97,26 +106,38 @@ export async function fetchAndIngest(env: Env, source: Source): Promise<IngestRe
 }
 
 /**
- * Rows stored before entity decoding keep their encoded external_id and a hash
- * of the encoded title/URL; neither is rewritten, so look both up as well.
+ * Rows stored before entity decoding (either pre-PR-#16 raw XML or PR-#16
+ * XML-only decoding) keep their earlier external_id and/or title hash;
+ * neither is rewritten, so look both up as well.
  */
 async function isLegacyDuplicate(
   db: DbClient,
-  legacy: LegacyArticleIdentity,
+  legacy: LegacyArticleIdentity | undefined,
+  xmlTitle: string | undefined,
+  url: string,
   externalId: string,
   hash: string,
 ): Promise<boolean> {
-  if (legacy.external_id !== externalId && await db.getArticleByExternalId(legacy.external_id)) return true;
-  const legacyHash = await generateArticleHash(legacy.title, legacy.url);
-  return legacyHash !== hash && !!(await db.getDedupHash(legacyHash));
+  let legacyHash: string | null = null;
+  if (legacy) {
+    if (legacy.external_id !== externalId && await db.getArticleByExternalId(legacy.external_id)) return true;
+    legacyHash = await generateArticleHash(legacy.title, legacy.url);
+    if (legacyHash !== hash && await db.getDedupHash(legacyHash)) return true;
+  }
+  if (xmlTitle) {
+    const xmlHash = await generateArticleHash(xmlTitle, url);
+    if (xmlHash !== hash && xmlHash !== legacyHash && await db.getDedupHash(xmlHash)) return true;
+  }
+  return false;
 }
 
 /**
  * Minimal RSS/Atom parser without extra dependencies.
  * Extracts: title, link, description/summary, pubDate/published
  *
- * Text fields are XML text: CDATA is kept literally and other text is
- * entity-decoded exactly once (escaped HTML stays HTML for the next layer).
+ * Plain-text fields (title, summary) decode common HTML entities once per segment
+ * (both XML text and CDATA); Atom type="xhtml", links, guids and raw_content keep
+ * XML-level behavior unchanged.
  */
 export function parseRss(xml: string): IngestedArticle[] {
   const articles: IngestedArticle[] = [];
@@ -127,9 +148,9 @@ export function parseRss(xml: string): IngestedArticle[] {
 
   for (const match of itemMatches) {
     const item = match[2];
-    const title = elementText(item, 'title');
+    const title = plainElementText(item, 'title');
     const link = articleLink(item);
-    const summary = elementText(item, 'description', 'summary', 'content');
+    const summary = plainElementText(item, 'description', 'summary', 'content');
     const pubDateStr = extractTag(item, 'pubDate') || extractTag(item, 'published') || extractTag(item, 'updated');
     const guid = elementText(item, 'guid', 'id');
 
@@ -140,6 +161,7 @@ export function parseRss(xml: string): IngestedArticle[] {
 
       const parsedDate = pubDateStr ? new Date(pubDateStr).getTime() : NaN;
       const legacy = legacyIdentity(item);
+      const xmlTitle = elementText(item, 'title');
 
       articles.push({
         external_id,
@@ -151,6 +173,7 @@ export function parseRss(xml: string): IngestedArticle[] {
         ...(legacy && (legacy.external_id !== external_id || legacy.title !== title || legacy.url !== link)
           ? { legacy }
           : {}),
+        ...(xmlTitle && xmlTitle !== title ? { xml_title: xmlTitle } : {}),
       });
     }
   }
@@ -166,19 +189,46 @@ function extractTag(xml: string, tag: string): string | null {
   return match ? match[2].trim() : null;
 }
 
+function plainXmlTextContent(raw: string): string {
+  let text = '';
+  let last = 0;
+  for (const match of raw.matchAll(CDATA_PATTERN)) {
+    text += decodeHtmlEntities(raw.slice(last, match.index)) + decodeHtmlEntities(match[1]);
+    last = match.index! + match[0].length;
+  }
+  return text + decodeHtmlEntities(raw.slice(last));
+}
+
+function extractElementText(
+  xml: string,
+  decode: (raw: string) => string,
+  tags: readonly string[],
+): string | null {
+  for (const tag of tags) {
+    const match = matchElement(xml, tag);
+    if (!match || !match[2].trim()) continue;
+    const isXhtml = parseAttributes(match[1] ?? '').type?.trim().toLowerCase() === 'xhtml';
+    const text = (isXhtml ? match[2] : decode(match[2])).trim();
+    if (text) return text;
+  }
+  return null;
+}
+
+/**
+ * Decoded, trimmed plain text of the first listed element with non-empty content,
+ * or null. Atom type="xhtml" content is inline markup and kept as-is.
+ */
+function plainElementText(xml: string, ...tags: string[]): string | null {
+  return extractElementText(xml, plainXmlTextContent, tags);
+}
+
 /**
  * Decoded, trimmed text of the first listed element with non-empty content,
  * or null. Atom type="xhtml" content is inline markup rather than escaped
  * text, so it is kept as-is and its entities are left for the HTML layer.
  */
 function elementText(xml: string, ...tags: string[]): string | null {
-  for (const tag of tags) {
-    const match = matchElement(xml, tag);
-    if (!match || !match[2].trim()) continue;
-    const isXhtml = parseAttributes(match[1] ?? '').type?.trim().toLowerCase() === 'xhtml';
-    return (isXhtml ? match[2] : xmlTextContent(match[2])).trim();
-  }
-  return null;
+  return extractElementText(xml, xmlTextContent, tags);
 }
 
 const ALTERNATE_RELS = new Set(['alternate', 'http://www.iana.org/assignments/relation/alternate']);

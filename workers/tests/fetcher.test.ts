@@ -141,30 +141,40 @@ describe('parseRss XML text decoding', () => {
     expect(a.summary).toBe('<p>Fish &amp; chips</p>');
   });
 
-  it('decodes the numeric entities the shared decoder supports and preserves others', () => {
-    const [a] = parseRss(rssItem(`<title>Caf&#233; &#xE9; &#x1F600; &#x110000; &nbsp; &bogus;</title>${LINK}`));
-    expect(a.title).toBe('Café é 😀 &#x110000; &nbsp; &bogus;');
+  it('decodes the numeric and common HTML entities the plain-text decoder supports and preserves others', () => {
+    const [a] = parseRss(rssItem(`<title>Caf&#233; &#xE9; &#x1F600; &#x110000; &nbsp; &rsquo; &ndash; &hellip; &bogus;</title>${LINK}`));
+    expect(a.title).toBe('Café é 😀 &#x110000;   ’ – … &bogus;');
   });
 
   it('decodes double-encoded entities by one level only', () => {
-    const [a] = parseRss(rssItem(`<title>&amp;amp; &amp;lt;b&amp;gt; &amp;#233;</title>${LINK}`));
-    expect(a.title).toBe('&amp; &lt;b&gt; &#233;');
+    const [a] = parseRss(rssItem(`<title>&amp;amp; &amp;lt;b&amp;gt; &amp;#233; &amp;#8217;</title>${LINK}`));
+    expect(a.title).toBe('&amp; &lt;b&gt; &#233; &#8217;');
   });
 
-  it('keeps CDATA literal, including multi-line and mixed with escaped text', () => {
-    const [a] = parseRss(rssItem(`<title>A &amp; <![CDATA[B &amp; <b>C</b>]]></title>${LINK}`
-      + '<description><![CDATA[<p>Line 1\nLine &amp; 2</p>]]></description>'));
-    expect(a.title).toBe('A & B &amp; <b>C</b>');
-    expect(a.summary).toBe('<p>Line 1\nLine &amp; 2</p>');
+  it('decodes CDATA HTML entities once in title/summary while preserving markup, multi-line text, and literal link/guid CDATA', () => {
+    const [a] = parseRss(rssItem(
+      `<title>A &amp; <![CDATA[B &amp; <b>C</b> &#8217;]]></title>`
+      + `<link><![CDATA[https://news.example.test/a?x=1&amp;y=2]]></link>`
+      + '<guid><![CDATA[id?a=1&amp;b=2]]></guid>'
+      + '<description><![CDATA[<p>Line 1\nLine &amp; 2 &#8211; &hellip;</p>]]></description>'
+    ));
+    expect(a.title).toBe('A & B & <b>C</b> ’');
+    expect(a.summary).toBe('<p>Line 1\nLine & 2 – …</p>');
+    expect(a.url).toBe('https://news.example.test/a?x=1&amp;y=2');
+    expect(a.external_id).toBe('id?a=1&amp;b=2');
     const [multi] = parseRss(rssItem(`<title><![CDATA[Multi\nline title]]></title>${LINK}`));
     expect(multi.title).toBe('Multi\nline title');
   });
 
-  it('gives escaped HTML and its CDATA form the same summary', () => {
-    const [escaped] = parseRss(rssItem(`<title>T</title>${LINK}<description>&lt;p&gt;Fish &amp;amp; chips&lt;/p&gt;</description>`));
+  it('decodes escaped HTML XML-level once and CDATA HTML entities once without touching raw_content', () => {
+    const rawXml = rssItem(`<title><![CDATA[OpenAI&#8217;s &amp; Apple&#8217;s deal &ndash; update]]></title>${LINK}<description>&lt;p&gt;Fish &amp;amp; chips&lt;/p&gt;</description>`);
+    const [escaped] = parseRss(rawXml);
     const [cdata] = parseRss(rssItem(`<title>T</title>${LINK}<description><![CDATA[<p>Fish &amp; chips</p>]]></description>`));
+    expect(escaped.title).toBe('OpenAI’s & Apple’s deal – update');
     expect(escaped.summary).toBe('<p>Fish &amp; chips</p>');
-    expect(cdata.summary).toBe(escaped.summary);
+    expect(escaped.raw_content).toContain('&ndash;');
+    expect(escaped.raw_content).toContain('&#8217;');
+    expect(cdata.summary).toBe('<p>Fish & chips</p>');
   });
 
   it('keeps Atom xhtml content as markup instead of decoding it', () => {
