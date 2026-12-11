@@ -33,6 +33,7 @@ import { parseBody } from './middleware/body-limit';
 import { createDbClient } from './db/client';
 import { withCache, generateCacheKey } from './utils/cache';
 import { sanitizeArticleImageFields } from './utils/article-image';
+import { decodeArticleTextFields } from './utils/html-entities';
 import { requireString, optionalString, optionalNumber, parseBoundedIntParam } from './middleware/validate';
 import { computeArticleFingerprint, generateAndSaveEventBrief, parseStoredEventBrief } from './tasks/brief-generator';
 import { generateAndSaveNarrativeDelta } from './tasks/narrative-delta-generator';
@@ -74,19 +75,20 @@ async function buildFeedItemsBatch(db: ReturnType<typeof createDbClient>, articl
 
   return articles.map(article => {
     const intelligence = intelligenceMap.get(article.id) ?? { topics: [], events: [] };
+    const decoded = decodeArticleTextFields(article);
     return sanitizeArticleImageFields({
-      id: article.id,
-      external_id: article.external_id,
-      title: article.title,
-      summary: article.summary,
-      url: article.url,
-      source: sourcesMap.get(article.source_id) ?? 'unknown',
-      published_at: article.published_at,
+      id: decoded.id,
+      external_id: decoded.external_id,
+      title: decoded.title,
+      summary: decoded.summary,
+      url: decoded.url,
+      source: sourcesMap.get(decoded.source_id) ?? 'unknown',
+      published_at: decoded.published_at,
       category: null,
       topics: intelligence.topics,
       events: intelligence.events,
-      image_url: article.image_url,
-      image_credit: article.image_credit,
+      image_url: decoded.image_url,
+      image_credit: decoded.image_credit,
     });
   });
 }
@@ -106,7 +108,10 @@ async function handleGetArticleDetail(_request: Request, env: Env, id: number): 
 
   const article = await withCache(
     cacheKey,
-    () => createDbClient(env).getArticleDetailById(id),
+    async () => {
+      const detail = await createDbClient(env).getArticleDetailById(id);
+      return detail ? decodeArticleTextFields(detail) : null;
+    },
     env,
     300 // Cache public article intelligence for 5 minutes
   );
