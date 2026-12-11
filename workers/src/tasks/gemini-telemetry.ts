@@ -14,7 +14,8 @@
  * awaited, and the router's injected clock, sleep and randomness are never
  * used. Rows hold no prompt, article, output, key or error text.
  *
- * Kill switch: GEMINI_TELEMETRY_ENABLED = 'false' disables capture and writes.
+ * Off by default: enabled only when GEMINI_TELEMETRY_ENABLED is exactly 'true'.
+ * Unset, empty, 'false' or any other value means no capture and no writes.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -24,7 +25,7 @@ import { classifyGeminiFailure, GeminiApiError, type GeminiFailureClass } from '
 import type { AllowedModel, GeminiTask } from './model-router';
 
 /** Rows older than this many Pacific calendar days are pruned at each flush. */
-export const GEMINI_TELEMETRY_RETENTION_DAYS = 14;
+export const GEMINI_TELEMETRY_RETENTION_DAYS = 30;
 /** Most rows one scope keeps; further rows are dropped and counted. */
 export const GEMINI_TELEMETRY_BUFFER_CAP = 500;
 /** Most old rows one flush deletes. */
@@ -106,8 +107,9 @@ function safely(fn: () => void): void {
 
 function noop(): void {}
 
+/** Telemetry is off unless GEMINI_TELEMETRY_ENABLED is exactly 'true'. */
 export function isGeminiTelemetryEnabled(env: Pick<Env, 'GEMINI_TELEMETRY_ENABLED'>): boolean {
-  return env.GEMINI_TELEMETRY_ENABLED !== 'false';
+  return env.GEMINI_TELEMETRY_ENABLED === 'true';
 }
 
 export interface GeminiTelemetryScope {

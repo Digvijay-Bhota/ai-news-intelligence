@@ -229,7 +229,7 @@ describe('Gemini attempt telemetry (local D1)', () => {
     await clearKv();
     await bindings.DB.prepare('DELETE FROM gemini_attempts').run();
     await bindings.DB.prepare('DELETE FROM gemini_escalation_budget').run();
-    env = createMockEnv({ DB: bindings.DB, CACHE: bindings.CACHE });
+    env = createMockEnv({ GEMINI_TELEMETRY_ENABLED: 'true', DB: bindings.DB, CACHE: bindings.CACHE });
   });
 
   afterEach(() => {
@@ -378,7 +378,7 @@ describe('Gemini attempt telemetry (local D1)', () => {
 
   // 7
   it('records the escalation attempt in the same invocation with is_escalation = 1', async () => {
-    const escEnv = createMockEnv({
+    const escEnv = createMockEnv({ GEMINI_TELEMETRY_ENABLED: 'true',
       DB: bindings.DB,
       CACHE: bindings.CACHE,
       GEMINI_ESCALATION_ENABLED: 'true',
@@ -406,7 +406,7 @@ describe('Gemini attempt telemetry (local D1)', () => {
   });
 
   it('records a failed escalation attempt as failed with is_escalation = 1 and rethrows its error', async () => {
-    const escEnv = createMockEnv({
+    const escEnv = createMockEnv({ GEMINI_TELEMETRY_ENABLED: 'true',
       DB: bindings.DB,
       CACHE: bindings.CACHE,
       GEMINI_ESCALATION_ENABLED: 'true',
@@ -472,7 +472,7 @@ describe('Gemini attempt telemetry (local D1)', () => {
     it('batch rejects: the call succeeds and no D1 error text is logged', async () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const failing = countingDb(bindings.DB, { batch: () => Promise.reject(new Error('D1 exploded with SENTINEL-DETAIL')) });
-      const failEnv = createMockEnv({ DB: failing.db, CACHE: bindings.CACHE });
+      const failEnv = createMockEnv({ GEMINI_TELEMETRY_ENABLED: 'true', DB: failing.db, CACHE: bindings.CACHE });
       stubGemini([ok('{"ok":true}')]);
       const { value, error } = await inScope(failEnv, () => runGeminiTask(failEnv, 'enrichment', callGemini(failEnv), makeDeps()));
       expect(error).toBeUndefined();
@@ -485,7 +485,7 @@ describe('Gemini attempt telemetry (local D1)', () => {
     it('batch hangs: the call is unaffected and the flush gives up without rejecting', async () => {
       vi.spyOn(console, 'warn').mockImplementation(() => {});
       const hanging = countingDb(bindings.DB, { batch: () => new Promise(() => {}) });
-      const hangEnv = createMockEnv({ DB: hanging.db, CACHE: bindings.CACHE });
+      const hangEnv = createMockEnv({ GEMINI_TELEMETRY_ENABLED: 'true', DB: hanging.db, CACHE: bindings.CACHE });
       stubGemini([ok('{"ok":true}')]);
       const scope = createGeminiTelemetryScope(hangEnv)!;
       const result = await scope.run(() => runGeminiTask(hangEnv, 'enrichment', callGemini(hangEnv), makeDeps()));
@@ -537,7 +537,7 @@ describe('Gemini attempt telemetry (local D1)', () => {
 
   // 10
   it('stores no prompt, output, API key or error body text', async () => {
-    const secretEnv = createMockEnv({ DB: bindings.DB, CACHE: bindings.CACHE, GEMINI_API_KEY: 'KEY-SENTINEL-1234567890' });
+    const secretEnv = createMockEnv({ GEMINI_TELEMETRY_ENABLED: 'true', DB: bindings.DB, CACHE: bindings.CACHE, GEMINI_API_KEY: 'KEY-SENTINEL-1234567890' });
     stubGemini([
       errorReply(500, { error: { code: 500, status: 'INTERNAL', message: 'ERRBODY-SENTINEL' } }),
       ok('OUTPUT-SENTINEL', { totalTokenCount: 3 }),
@@ -597,7 +597,7 @@ describe('Gemini attempt telemetry (local D1)', () => {
       }));
 
       const counted = countingDb(bindings.DB);
-      const cronEnv = createMockEnv({ DB: counted.db, CACHE: bindings.CACHE });
+      const cronEnv = createMockEnv({ GEMINI_TELEMETRY_ENABLED: 'true', DB: counted.db, CACHE: bindings.CACHE });
       const waits: Promise<unknown>[] = [];
       const ctx = { waitUntil: (p: Promise<unknown>) => waits.push(p), passThroughOnException: () => {} } as unknown as ExecutionContext;
 
@@ -618,7 +618,7 @@ describe('Gemini attempt telemetry (local D1)', () => {
 
     it('HTTP: a request without Gemini calls makes no telemetry D1 query', async () => {
       const counted = countingDb(bindings.DB);
-      const httpEnv = createMockEnv({ DB: counted.db, CACHE: bindings.CACHE });
+      const httpEnv = createMockEnv({ GEMINI_TELEMETRY_ENABLED: 'true', DB: counted.db, CACHE: bindings.CACHE });
       const waits: Promise<unknown>[] = [];
       const ctx = { waitUntil: (p: Promise<unknown>) => waits.push(p), passThroughOnException: () => {} } as unknown as ExecutionContext;
       const res = await worker.fetch(new Request('http://localhost/api/v1/health'), httpEnv, ctx);
@@ -627,19 +627,15 @@ describe('Gemini attempt telemetry (local D1)', () => {
       expect(counted.log.filter((q) => q.kind === 'batch' || q.sql.includes('gemini_attempts'))).toHaveLength(0);
     });
 
-    it("kill switch: GEMINI_TELEMETRY_ENABLED='false' captures and writes nothing", async () => {
-      await resetDatabase();
-      await bindings.DB
-        .prepare("INSERT INTO sources (name, feed_url, base_url, source_type, active) VALUES ('Off Wire', 'https://feeds.off.test/rss', 'https://off.test', 'rss', 1)")
-        .run();
-      const feed = `<?xml version="1.0"?><rss version="2.0"><channel><title>Off</title>
-        <item><title>Off story</title><link>https://off.test/s1</link><guid>off-guid-1</guid>
-        <description>Off story body.</description><pubDate>Mon, 05 Oct 2026 10:00:00 GMT</pubDate></item>
+    it("is off by default: only GEMINI_TELEMETRY_ENABLED='true' captures and writes", async () => {
+      const feed = `<?xml version="1.0"?><rss version="2.0"><channel><title>Switch</title>
+        <item><title>Switch story</title><link>https://switch.test/s1</link><guid>switch-guid-1</guid>
+        <description>Switch story body.</description><pubDate>Mon, 05 Oct 2026 10:00:00 GMT</pubDate></item>
         </channel></rss>`;
       let gemini = 0;
       vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-        if (url === 'https://feeds.off.test/rss') return new Response(feed, { status: 200 });
+        if (url === 'https://feeds.switch.test/rss') return new Response(feed, { status: 200 });
         if (new URL(url).host === GEMINI_HOST) {
           gemini++;
           return ok(JSON.stringify({ summary: 'S', topics: [], events: [] }), { totalTokenCount: 11 })();
@@ -647,16 +643,48 @@ describe('Gemini attempt telemetry (local D1)', () => {
         throw new Error(`Unexpected fetch ${url}`);
       }));
 
-      const offEnv = createMockEnv({ DB: bindings.DB, CACHE: bindings.CACHE, GEMINI_TELEMETRY_ENABLED: 'false' });
-      expect(createGeminiTelemetryScope(offEnv)).toBeNull();
-      const counted = countingDb(bindings.DB);
-      const ctx = { waitUntil: vi.fn(), passThroughOnException: () => {} } as unknown as ExecutionContext;
-      await worker.scheduled({} as ScheduledEvent, { ...offEnv, DB: counted.db }, ctx);
-      expect(ctx.waitUntil).toHaveBeenCalledTimes(1); // the pipeline only, no flush
-      await (ctx.waitUntil as ReturnType<typeof vi.fn>).mock.calls[0][0];
-      expect(gemini).toBe(1); // Gemini was called...
-      expect(await rows()).toHaveLength(0); // ...but nothing was recorded
-      expect(counted.log.filter((q) => q.sql.includes('gemini_attempts'))).toHaveLength(0);
+      /** One cron run from an identical starting state; returns what it did. */
+      const cron = async (value: string | undefined) => {
+        resetModelRouterMemory();
+        await clearKv();
+        await resetDatabase();
+        await bindings.DB
+          .prepare("INSERT INTO sources (name, feed_url, base_url, source_type, active) VALUES ('Switch Wire', 'https://feeds.switch.test/rss', 'https://switch.test', 'rss', 1)")
+          .run();
+        gemini = 0;
+        const counted = countingDb(bindings.DB);
+        const e = createMockEnv({ DB: counted.db, CACHE: bindings.CACHE, GEMINI_TELEMETRY_ENABLED: value });
+        const ctx = { waitUntil: vi.fn(), passThroughOnException: () => {} } as unknown as ExecutionContext;
+        await worker.scheduled({} as ScheduledEvent, e, ctx);
+        const waits = (ctx.waitUntil as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0] as Promise<unknown>);
+        await Promise.all(waits);
+        const articles = await bindings.DB.prepare('SELECT title, status FROM articles_raw ORDER BY id').all();
+        return {
+          scope: createGeminiTelemetryScope(e) !== null,
+          waits: waits.length,
+          gemini,
+          rows: (await rows()).length,
+          batches: counted.log.filter((q) => q.kind === 'batch').length,
+          telemetryQueries: counted.log.filter((q) => q.kind === 'batch' || q.sql.includes('gemini_attempts')).length,
+          pipelineQueries: counted.log.filter((q) => q.kind !== 'batch').map((q) => q.sql).sort(),
+          articles: articles.results,
+        };
+      };
+
+      const off = { scope: false, waits: 1, gemini: 1, rows: 0, batches: 0, telemetryQueries: 0 };
+      const unset = await cron(undefined);
+      expect(unset).toMatchObject(off);
+      for (const value of ['', 'false', 'FALSE', 'True', '1', 'yes']) {
+        const result = await cron(value);
+        expect(result, `GEMINI_TELEMETRY_ENABLED=${JSON.stringify(value)}`).toMatchObject(off);
+        expect(result).toEqual(unset); // off is off: same queries, same data
+      }
+
+      const on = await cron('true');
+      expect(on).toMatchObject({ scope: true, waits: 2, gemini: 1, rows: 1, batches: 1, telemetryQueries: 1 });
+      // Turning it on adds only the one flush batch: the pipeline's own queries and data are unchanged.
+      expect(on.pipelineQueries).toEqual(unset.pipelineQueries);
+      expect(on.articles).toEqual(unset.articles);
     });
 
     it(`caps the buffer at ${GEMINI_TELEMETRY_BUFFER_CAP} rows and counts the rest`, async () => {
@@ -712,7 +740,7 @@ describe('Gemini attempt telemetry (local D1)', () => {
 
   it('flushes with exactly one D1 batch: every row plus the prune statement', async () => {
     const counted = countingDb(bindings.DB);
-    const flushEnv = createMockEnv({ DB: counted.db, CACHE: bindings.CACHE });
+    const flushEnv = createMockEnv({ GEMINI_TELEMETRY_ENABLED: 'true', DB: counted.db, CACHE: bindings.CACHE });
     stubGemini([rateLimited, ok('{"ok":true}'), ok('{"ok":true}')]);
     const scope = createGeminiTelemetryScope(flushEnv)!;
     await scope.run(async () => {
@@ -734,12 +762,12 @@ describe('Gemini attempt telemetry (local D1)', () => {
       { task: 'claim_comparison', replies: [ok('not json'), ok('not json either')] },
     ];
 
-    const run = async (enabled: boolean) => {
+    const run = async (value: string | undefined) => {
       const out: unknown[] = [];
       for (const s of scenarios) {
         resetModelRouterMemory();
         await clearKv();
-        const e = createMockEnv({ DB: bindings.DB, CACHE: bindings.CACHE, GEMINI_TELEMETRY_ENABLED: enabled ? undefined : 'false' });
+        const e = createMockEnv({ DB: bindings.DB, CACHE: bindings.CACHE, GEMINI_TELEMETRY_ENABLED: value });
         const calls = stubGemini(s.replies);
         const deps = makeDeps();
         const call = () => runGeminiTask(e, s.task, (m) => generateEnrichment(e, 'PROMPT', m).then((v) => JSON.stringify(v)), deps);
@@ -766,11 +794,14 @@ describe('Gemini attempt telemetry (local D1)', () => {
       return out;
     };
 
-    const off = await run(false);
+    const unset = await run(undefined); // the default: off
     expect(await rows()).toHaveLength(0);
-    const on = await run(true);
+    const disabled = await run('false');
+    expect(await rows()).toHaveLength(0);
+    const on = await run('true');
     expect(await rows()).toHaveLength(7);
-    expect(on).toEqual(off);
+    expect(disabled).toEqual(unset);
+    expect(on).toEqual(unset);
   });
 
   // Measures the D1 queries of a steady-state hourly run and what telemetry adds.
@@ -832,7 +863,7 @@ describe('Gemini attempt telemetry (local D1)', () => {
       itemsPerFeed = 22; // two new items per source this hour
 
       const counted = countingDb(bindings.DB);
-      const runEnv = createMockEnv({ DB: counted.db, CACHE: bindings.CACHE, GEMINI_TELEMETRY_ENABLED: telemetry ? undefined : 'false' });
+      const runEnv = createMockEnv({ DB: counted.db, CACHE: bindings.CACHE, GEMINI_TELEMETRY_ENABLED: telemetry ? 'true' : undefined });
       geminiCalls = 0;
       const scope = createGeminiTelemetryScope(runEnv);
       if (scope) {

@@ -3,7 +3,8 @@
 -- One row per actual outbound Gemini request: retries, fallback models and
 -- the escalation attempt included. Written best-effort by
 -- workers/src/tasks/gemini-telemetry.ts, once per cron run or HTTP request, as
--- a single D1 batch that also prunes rows older than 14 Pacific days.
+-- a single D1 batch that also prunes rows older than 30 Pacific days.
+-- Off by default: the Worker writes only when GEMINI_TELEMETRY_ENABLED = 'true'.
 --
 -- Holds no prompt, article, model output, API key or error text. Token columns
 -- are NULL when Gemini did not report them (never 0 for unknown).

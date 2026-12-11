@@ -43,9 +43,9 @@ export interface Env {
    */
   GEMINI_ESCALATION_DAILY_LIMIT?: string;
   /**
-   * Kill switch for Gemini attempt telemetry (the gemini_attempts table, see
-   * gemini-telemetry.ts). Exactly "false" disables all capture and writes;
-   * unset or any other value leaves it on.
+   * Enables Gemini attempt telemetry (the gemini_attempts table, see
+   * gemini-telemetry.ts). Off by default: only exactly "true" turns it on;
+   * unset, empty, "false" or any other value means no capture and no writes.
    */
   GEMINI_TELEMETRY_ENABLED?: string;
   PIPELINE_TOKEN_ID: string;

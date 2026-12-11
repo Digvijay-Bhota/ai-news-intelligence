@@ -494,6 +494,8 @@ CREATE TABLE IF NOT EXISTS gemini_escalation_budget (
 -- Migration 0016: Gemini attempt telemetry (see d1/migrations/0016_gemini_attempts.sql)
 -- One row per outbound Gemini request. No prompt, article, output, key or error text.
 -- Token columns are NULL when unknown. pacific_date is computed by the Worker.
+-- Rows older than 30 Pacific days are pruned. Off by default: written only when
+-- GEMINI_TELEMETRY_ENABLED = 'true'.
 
 CREATE TABLE IF NOT EXISTS gemini_attempts (
   id INTEGER PRIMARY KEY,

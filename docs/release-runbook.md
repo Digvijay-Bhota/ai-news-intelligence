@@ -60,36 +60,50 @@ Run these from `workers/`, where `wrangler.toml` is. `ai-news-db` resolves to th
 
 ### Migration 0016: Gemini attempt telemetry
 
-The backend records one row per Gemini HTTP attempt (task, model, outcome, HTTP status, error
-class, latency, token counts) in `gemini_attempts`. It stores no prompt, article text, model
-output, API key or error text. Rows are buffered in memory and written **once per cron run or
-HTTP request**, after the main work has finished, as one D1 batch that also deletes up to 1,000
-rows older than 14 Pacific days. An invocation without Gemini calls writes nothing.
+The backend can record one row per Gemini HTTP attempt (task, model, outcome, HTTP status,
+error class, latency, token counts) in `gemini_attempts`. It stores no prompt, article text,
+model output, API key or error text. Rows are buffered in memory and written **once per cron
+run or HTTP request**, after the main work has finished, as one D1 batch that also deletes up
+to 1,000 rows older than 30 Pacific days. An invocation without Gemini calls writes nothing.
+
+**Telemetry is off by default.** It runs only when the backend variable
+`GEMINI_TELEMETRY_ENABLED` is exactly `"true"`. Unset, empty, `"false"` or any other value means
+no capture and no D1 writes. Deploying this code therefore changes nothing until it is enabled.
 
 Rollout, in this order:
 
-1. Pre-check (read-only): the 0016 check in the table above returns no rows.
-2. Apply the migration (writes, separate approval):
+1. **Pre-check** (read-only): the 0016 check in the table above returns no rows.
+2. **Apply the migration** (writes, separate approval):
    `npx wrangler d1 execute ai-news-db --remote --file=../d1/migrations/0016_gemini_attempts.sql`
-3. Re-check (read-only): the same command now returns the table and the index.
-4. Deploy the backend (C, step 2).
-5. After the next hourly cron, one small read-only check (replace the date with today's Pacific date):
+3. **Re-check** (read-only): the same command now returns the table and the index.
+4. **Deploy the backend with telemetry OFF** (C, step 2): `workers/wrangler.toml` does not set
+   `GEMINI_TELEMETRY_ENABLED`.
+5. **Verify nothing changed** (read-only), after the next hourly cron: the usual backend checks in
+   D pass, and
+   `npx wrangler d1 execute ai-news-db --remote --command "SELECT COUNT(*) FROM gemini_attempts;"`
+   returns 0.
+6. **Enable telemetry: a separate, approved production change.** Add
+   `GEMINI_TELEMETRY_ENABLED = "true"` under `[vars]` in `workers/wrangler.toml` through a
+   reviewed commit, then redeploy the backend. Do not set it only in the dashboard: this Worker
+   has no `keep_vars`, so the next `wrangler deploy` would remove it.
+7. **After the next hourly cron**, one small read-only check (replace the date with today's
+   Pacific date):
    `npx wrangler d1 execute ai-news-db --remote --command "SELECT outcome, COUNT(*) FROM gemini_attempts WHERE pacific_date='<YYYY-MM-DD>' GROUP BY outcome;"`
 
-- **Code deployed before the migration:** the single telemetry write fails, is caught, and logs
-  `{"event":"gemini_telemetry_write_failed","rows":N}`. Ingestion, routing, cooldowns and
-  responses are unaffected. Apply the migration to start recording.
-- **Kill switch:** set the backend variable `GEMINI_TELEMETRY_ENABLED` to exactly `false` (in
-  `[vars]` of `workers/wrangler.toml`, then deploy; this is a production change and needs
-  approval). Capture and writes then stop entirely. Unset, or any other value, means on.
-- **Rollback:** roll back the Worker (E). The table is additive and inert for the previous
-  version, so leave it in place. Dropping it (`DROP TABLE IF EXISTS gemini_attempts;`, which
-  also drops its index) is a separate, explicitly approved write.
-- **Write budget (free tier: 100k rows written per day):** each attempt row costs 2 written
-  rows (table and index), and each pruned row 2 more. Worst case, with 240 attempts per run
-  every hour, is about 5,800 attempts per day, about 11.5k rows written, rising to about 23k
-  per day once pruning reaches steady state. Gemini daily-quota cooldowns keep the real
-  number well below this.
+- **Rollback:** set `GEMINI_TELEMETRY_ENABLED` back to `"false"`, or remove it (unset means off),
+  and redeploy. Capture and writes stop entirely; ingestion, routing, cooldowns and responses do
+  not depend on it. Rolling back the Worker version (E) also works. The table is additive and
+  inert, so leave it in place. Dropping it (`DROP TABLE IF EXISTS gemini_attempts;`, which also
+  drops its index) is a separate, explicitly approved write.
+- **Enabled before the migration:** the single telemetry write fails, is caught, and logs
+  `{"event":"gemini_telemetry_write_failed","rows":N}`. Nothing else is affected.
+- **Write budget (free tier: 100k rows written per day), when enabled:** each attempt row costs 2
+  written rows (table and index), and each pruned row 2 more. Worst case, with 240 attempts per
+  run every hour, is about 5,800 attempts per day: about 11.5k rows written per day, rising to
+  about 23k once pruning reaches steady state (from day 31). Gemini daily-quota cooldowns keep
+  the real number well below this. Retention changes how many rows are stored, not how many are
+  written per day: at steady state about 30 days of attempts are kept, up to about 175k rows in
+  the worst case (about 30k at a typical 1,000 attempts per day).
 
 ## A. Pre-deployment checks (all must pass)
 
