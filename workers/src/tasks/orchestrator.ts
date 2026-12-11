@@ -4,7 +4,8 @@
 
 import type { Env } from '../types';
 import { createDbClient } from '../db/client';
-import { fetchAndIngest, hasFeedUrl } from './fetcher';
+import { fetchAndIngest, hasFeedUrl, type FetchTiming } from './fetcher';
+import { sourceBreakerDecision } from './source-breaker';
 import { processArticle } from './processor';
 import { computeArticleFingerprint, EventBriefLeaseHeldError, generateAndSaveEventBrief } from './brief-generator';
 import { generateAndSaveNarrativeDelta } from './narrative-delta-generator';
@@ -29,6 +30,22 @@ export interface SourceRunSummary {
   error: string | null;
 }
 
+/**
+ * A source that did not deliver its feed in a run that otherwise finished:
+ * its fetch failed, or its circuit breaker was open and it was skipped.
+ */
+export interface SourceRunWarning {
+  source_id: number;
+  name: string;
+  reason: 'fetch_failed' | 'circuit_open';
+  /** This run's fetch error, or for a skipped source its last recorded error. */
+  error: string | null;
+  /** Consecutive failed fetches, including this run's (skipped runs add none). */
+  consecutive_failures: number;
+  /** When the breaker is open: the earliest time of the next probe fetch (Unix seconds). */
+  next_probe_at: number | null;
+}
+
 export interface ProcessingCounts {
   attempted: number;
   succeeded: number;
@@ -49,6 +66,12 @@ export interface PipelineRunSummary {
   failed_stage: 'recovery' | 'ingestion' | 'processing' | 'retries' | null;
   stale_jobs_recovered: number | null;
   sources: SourceRunSummary[];
+  /**
+   * One entry per source that failed or was skipped by its circuit breaker.
+   * A finished run keeps pipeline_jobs.status 'completed'; a non-empty list is
+   * how such a run is told apart ("completed with warnings").
+   */
+  warnings: SourceRunWarning[];
   processing: ProcessingCounts | null;
   stale_articles_recovered: number | null;
   retries: ProcessingCounts | null;
@@ -83,6 +106,7 @@ export async function runPipeline(env: Env): Promise<void> {
     failed_stage: null,
     stale_jobs_recovered: null,
     sources: [],
+    warnings: [],
     processing: null,
     stale_articles_recovered: null,
     retries: null,
@@ -131,8 +155,28 @@ export async function runPipeline(env: Env): Promise<void> {
         });
         continue;
       }
+      // Circuit breaker: a source that keeps failing is skipped until its backoff
+      // has passed. It stays 'down' in source_health with its last error, and
+      // nothing is written for it in a skipped run.
+      const breaker = sourceBreakerDecision(health, now);
+      if (breaker.state === 'open') {
+        const lastError = health?.error_message ? health.error_message.slice(0, ERROR_SUMMARY_LENGTH) : null;
+        Object.assign(entry, { outcome: 'down', error: lastError });
+        summary.warnings.push({
+          source_id: source.id,
+          name: source.name,
+          reason: 'circuit_open',
+          error: lastError,
+          consecutive_failures: health?.consecutive_failures ?? 0,
+          next_probe_at: breaker.next_probe_at,
+        });
+        continue;
+      }
+      // 'closed' fetches as usual; 'probe' is the single fetch after a backoff,
+      // and a success resets the failure count, which closes the breaker.
+      const timing: FetchTiming = { response_time_ms: null };
       try {
-        const ingest = await fetchAndIngest(env, source);
+        const ingest = await fetchAndIngest(env, source, { timing });
         entry.parsed = ingest.parsed;
         entry.inserted = ingest.inserted;
         entry.newest_published_at = ingest.newest_published_at;
@@ -142,18 +186,29 @@ export async function runPipeline(env: Env): Promise<void> {
           last_success_at: now,
           last_failure_at: health?.last_failure_at ?? null,
           consecutive_failures: 0,
-          error_message: null
+          error_message: null,
+          response_time_ms: timing.response_time_ms
         });
       } catch (e) {
         const errorMsg = e instanceof Error ? e.message : 'Unknown error';
+        const failures = (health?.consecutive_failures ?? 0) + 1;
         // A fetch that fails partway may have stored some items: the counts are unknown.
         Object.assign(entry, { outcome: 'down', parsed: null, inserted: null, newest_published_at: null, error: errorText(e) });
+        summary.warnings.push({
+          source_id: source.id,
+          name: source.name,
+          reason: 'fetch_failed',
+          error: errorText(e),
+          consecutive_failures: failures,
+          next_probe_at: null,
+        });
         await db.updateSourceHealth(source.id, {
           status: 'down',
           last_success_at: health?.last_success_at ?? null,
           last_failure_at: now,
-          consecutive_failures: (health?.consecutive_failures ?? 0) + 1,
-          error_message: errorMsg
+          consecutive_failures: failures,
+          error_message: errorMsg,
+          response_time_ms: timing.response_time_ms
         });
       }
     }

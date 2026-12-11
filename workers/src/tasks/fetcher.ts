@@ -50,15 +50,28 @@ export interface IngestResult {
   newest_published_at: number | null;
 }
 
-export async function fetchAndIngest(env: Env, source: Source): Promise<IngestResult> {
+/** A feed request (response and body) still pending after this long counts as a failed fetch. */
+export const SOURCE_FETCH_TIMEOUT_MS = 20_000;
+
+export interface FetchTiming {
+  /**
+   * Milliseconds from sending the feed request until its body was read or the
+   * request failed (including a timeout). Null until the request has run.
+   */
+  response_time_ms: number | null;
+}
+
+export interface FetchAndIngestOptions {
+  /** Filled in with the feed request's duration, whether the fetch succeeds or fails. */
+  timing?: FetchTiming;
+  /** Overrides SOURCE_FETCH_TIMEOUT_MS (tests). */
+  timeoutMs?: number;
+}
+
+export async function fetchAndIngest(env: Env, source: Source, options: FetchAndIngestOptions = {}): Promise<IngestResult> {
   if (!hasFeedUrl(source)) return { parsed: 0, inserted: 0, newest_published_at: null };
 
-  const response = await fetch(source.feed_url);
-  if (!response.ok) {
-    throw new Error(`Failed to fetch ${source.feed_url}: ${response.statusText}`);
-  }
-
-  const text = await response.text();
+  const text = await fetchFeedText(source.feed_url, options);
   const articles = parseRss(text);
   const db = createDbClient(env);
   let ingested = 0;
@@ -103,6 +116,37 @@ export async function fetchAndIngest(env: Env, source: Source): Promise<IngestRe
     inserted: ingested,
     newest_published_at: published.length > 0 ? Math.max(...published) : null,
   };
+}
+
+/**
+ * Fetches the feed body, bounded by a timeout so one hanging source cannot hold
+ * up the sources after it. Only the network step is bounded; the D1 work that
+ * follows is not interrupted. The request is called exactly as before
+ * (`fetch(url)`); after a timeout it is abandoned, not aborted.
+ */
+async function fetchFeedText(url: string, options: FetchAndIngestOptions): Promise<string> {
+  const timeoutMs = options.timeoutMs ?? SOURCE_FETCH_TIMEOUT_MS;
+  const started = Date.now();
+  const request = (async () => {
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`Failed to fetch ${url}: ${response.statusText}`);
+    }
+    return response.text();
+  })();
+  // An abandoned request that fails later must not surface as an unhandled rejection.
+  request.catch(() => {});
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Timed out fetching ${url} after ${timeoutMs} ms`)), timeoutMs);
+  });
+  try {
+    return await Promise.race([request, timeout]);
+  } finally {
+    clearTimeout(timer);
+    if (options.timing) options.timing.response_time_ms = Math.max(0, Date.now() - started);
+  }
 }
 
 /**
