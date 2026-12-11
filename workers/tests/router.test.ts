@@ -432,6 +432,23 @@ it('GET /api/v1/events returns active events', async () => {
       }
     });
 
+    it('rejects invalid limit or offset on GET /api/v1/feed before touching KV CACHE', async () => {
+      const env = makeEnv();
+      const getSpy = vitest.spyOn(env.CACHE, 'get');
+      const putSpy = vitest.spyOn(env.CACHE, 'put');
+      const deleteSpy = vitest.spyOn(env.CACHE, 'delete');
+
+      for (const query of ['limit=-5', 'limit=abc', 'limit=0', 'limit=1.5', 'offset=-5', 'offset=abc', 'offset=1.5', 'offset=9007199254740993']) {
+        const req = await signedRequest(`http://localhost/api/v1/feed?${query}`, 'GET');
+        const res = await route(req, env);
+        expect(res.status, `expected 400 for ?${query}`).toBe(400);
+      }
+
+      expect(getSpy).not.toHaveBeenCalled();
+      expect(putSpy).not.toHaveBeenCalled();
+      expect(deleteSpy).not.toHaveBeenCalled();
+    });
+
     it.each([
       '/api/v1/feed/for-you',
       '/api/v1/feed/since-last-seen',
