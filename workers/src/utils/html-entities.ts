@@ -150,3 +150,25 @@ export function decodeHtmlEntities(value: string): string {
     },
   );
 }
+
+/**
+ * Decode HTML entities in plain-text article fields (`title` and `summary`) once
+ * at the API response serialization boundary without mutating the input row or
+ * touching URLs, IDs, `raw_content`, or any other keys.
+ */
+export function decodeArticleTextFields<T extends { title: string; summary?: string | null }>(
+  article: T,
+): T {
+  const title = typeof article.title === 'string' ? decodeHtmlEntities(article.title) : article.title;
+  const summary = typeof article.summary === 'string' ? decodeHtmlEntities(article.summary) : article.summary;
+
+  if (title === article.title && summary === article.summary) {
+    return article;
+  }
+
+  return {
+    ...article,
+    ...(title !== article.title ? { title } : {}),
+    ...(summary !== article.summary ? { summary } : {}),
+  } as T;
+}

@@ -367,6 +367,44 @@ it('GET /api/v1/events returns active events', async () => {
       spy.mockRestore();
     });
 
+    it('decodes legacy entities at read time and handles missing or null summary without throwing', async () => {
+      const env = makeEnv();
+      const dbClientModule = await import('../src/db/client');
+      const missingSummaryRow = {
+        id: 1,
+        external_id: '1',
+        source_id: 1,
+        title: 'AT&T &#8217; &amp; &#038; &#x2019; &amp;lt; & Lone &',
+        url: 'https://example.test/item?a=1&amp;b=2',
+        raw_content: '<item/>',
+        published_at: 1000,
+        fetched_at: 1000,
+        language: 'en',
+        status: 'processed',
+        created_at: 1000,
+      };
+      const mockClient = {
+        listArticles: async () => ({
+          articles: [missingSummaryRow],
+          total: 1,
+        }),
+        getIntelligenceBatch: async () => new Map(),
+        getSourcesBatch: async () => new Map([[1, 'The Verge']]),
+      };
+      const spy = vitest.spyOn(dbClientModule, 'createDbClient').mockReturnValue(mockClient as any);
+
+      const req = await signedRequest('http://localhost/api/v1/feed', 'GET');
+      const res = await route(req, env);
+      expect(res.status).toBe(200);
+      const json = (await res.json()) as ApiResponse<any>;
+      expect(json.data.items).toHaveLength(1);
+      expect(json.data.items[0].title).toBe('AT&T ’ & & ’ &lt; & Lone &');
+      expect(json.data.items[0].summary).toBeUndefined();
+      expect(json.data.items[0].url).toBe('https://example.test/item?a=1&amp;b=2');
+
+      spy.mockRestore();
+    });
+
     it('returns feed with meta defaults when query params omitted', async () => {
       const env = makeEnv();
       const req = await signedRequest('http://localhost/api/v1/feed', 'GET');
