@@ -35,6 +35,22 @@ export function keyEntityLabels(stored: string | null | undefined): string[] {
   return [...labels];
 }
 
+/**
+ * How many older completed briefs getEventBriefState loads when the newest
+ * completed brief fails to parse or validate.
+ *
+ * Policy: an event serves its newest completed brief that still parses and
+ * validates. The newest one is checked first, from the same query that reads
+ * the latest attempt, so the usual case reads no older rows. Older rows load
+ * only when that check fails, in one query of at most this many rows (so at
+ * most 1 + this many completed rows are checked per request). The bound keeps
+ * D1 reads small (production is on the free tier's daily row limit). A longer
+ * run of invalid briefs points to a systemic fault that regeneration should
+ * fix, not a reason to serve an ever-older brief; past the bound the endpoint
+ * returns brief: null and still reports the latest attempt.
+ */
+export const COMPLETED_BRIEF_FALLBACK_LIMIT = 25;
+
 export class DbClient {
   constructor(private readonly db: D1Database) {}
 
@@ -1706,11 +1722,25 @@ export class DbClient {
     }
   }
 
-  async getEventBriefState(eventId: number): Promise<{
+  /**
+   * The latest brief attempt (any status) and the newest completed brief that `parse`
+   * accepts. `parse` returns null for a row that does not parse or validate.
+   *
+   * One query reads the latest attempt and the newest completed row. Only if `parse`
+   * rejects that row does a second query load up to COMPLETED_BRIEF_FALLBACK_LIMIT older
+   * completed rows. Order is deterministic: version DESC, updated_at DESC, id DESC.
+   * `latestCompleted` is the newest completed row whether or not it parsed.
+   */
+  async getEventBriefState<T>(
+    eventId: number,
+    parse: (row: EventBriefRow) => T | null
+  ): Promise<{
     latestAttempt: EventBriefRow | null;
     latestCompleted: EventBriefRow | null;
-    completedCandidates: EventBriefRow[];
+    served: { row: EventBriefRow; parsed: T } | null;
   }> {
+    let latestAttempt: EventBriefRow | null = null;
+    let latestCompleted: EventBriefRow | null = null;
     try {
       type BriefStateRow = EventBriefRow & { row_kind: 'latest_attempt' | 'latest_completed' };
       const { results } = await this.db
@@ -1728,34 +1758,55 @@ export class DbClient {
              SELECT * FROM event_briefs
              WHERE event_id = ?1 AND status = 'completed'
              ORDER BY version DESC, updated_at DESC, id DESC
-             LIMIT 10
+             LIMIT 1
            )`
         )
         .bind(eventId)
         .all<BriefStateRow>();
 
-      let latestAttempt: EventBriefRow | null = null;
-      const completedCandidates: EventBriefRow[] = [];
       for (const row of results) {
         const { row_kind, ...briefRow } = row;
         if (row_kind === 'latest_attempt') {
           latestAttempt = briefRow;
         } else if (row_kind === 'latest_completed') {
-          completedCandidates.push(briefRow);
+          latestCompleted = briefRow;
         }
       }
-      completedCandidates.sort(
-        (a, b) => (b.version - a.version) || (b.updated_at - a.updated_at) || (b.id - a.id)
-      );
-      return {
-        latestAttempt,
-        latestCompleted: completedCandidates[0] ?? null,
-        completedCandidates,
-      };
     } catch (_err) {
       // Table may not exist yet if migration pending
-      return { latestAttempt: null, latestCompleted: null, completedCandidates: [] };
+      return { latestAttempt: null, latestCompleted: null, served: null };
     }
+
+    if (!latestCompleted) {
+      return { latestAttempt, latestCompleted, served: null };
+    }
+
+    const newestParsed = parse(latestCompleted);
+    if (newestParsed !== null) {
+      return { latestAttempt, latestCompleted, served: { row: latestCompleted, parsed: newestParsed } };
+    }
+
+    try {
+      const { results: older } = await this.db
+        .prepare(
+          `SELECT * FROM event_briefs
+           WHERE event_id = ?1 AND status = 'completed' AND id != ?2
+           ORDER BY version DESC, updated_at DESC, id DESC
+           LIMIT ?3`
+        )
+        .bind(eventId, latestCompleted.id, COMPLETED_BRIEF_FALLBACK_LIMIT)
+        .all<EventBriefRow>();
+
+      for (const row of older) {
+        const parsed = parse(row);
+        if (parsed !== null) {
+          return { latestAttempt, latestCompleted, served: { row, parsed } };
+        }
+      }
+    } catch (_err) {
+      // Keep the latest attempt even if the fallback read fails.
+    }
+    return { latestAttempt, latestCompleted, served: null };
   }
 
   async getEventBriefByFingerprint(eventId: number, fingerprint: string): Promise<EventBriefRow | null> {
