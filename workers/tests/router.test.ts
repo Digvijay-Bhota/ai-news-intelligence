@@ -92,6 +92,19 @@ it('GET /api/v1/events returns active events', async () => {
       expect(res.status).toBe(200);
     });
 
+    it('GET /api/v1/events rejects empty or repeated min_articles with JSON 400', async () => {
+      const env = makeEnv();
+      for (const query of ['min_articles=', 'min_articles=1&min_articles=2']) {
+        const req = await signedRequest(`http://localhost/api/v1/events?${query}`, 'GET');
+        const res = await route(req, env);
+        expect(res.status).toBe(400);
+        expect(res.headers.get('content-type')).toContain('application/json');
+        const json = (await res.json()) as ApiResponse<unknown>;
+        expect(json.success).toBe(false);
+        expect(typeof json.error).toBe('string');
+      }
+    });
+
     it('GET /api/v1/events passes valid combined filters', async () => {
       const env = makeEnv();
       const req = await signedRequest('http://localhost/api/v1/events?freshness=active&severity=critical&min_articles=10&sort=recent', 'GET');
@@ -354,14 +367,116 @@ it('GET /api/v1/events returns active events', async () => {
       spy.mockRestore();
     });
 
-    it('returns feed with meta', async () => {
+    it('returns feed with meta defaults when query params omitted', async () => {
       const env = makeEnv();
       const req = await signedRequest('http://localhost/api/v1/feed', 'GET');
       const res = await route(req, env);
       expect(res.status).toBe(200);
       const json = (await res.json()) as ApiResponse<any>;
       expect(json.success).toBe(true);
-      expect(json.data.meta).toBeDefined();
+      expect(json.data.meta.limit).toBe(20);
+      expect(json.data.meta.offset).toBe(0);
+    });
+
+    it('clamps huge limit on GET /api/v1/feed to 100 and accepts valid params', async () => {
+      const env = makeEnv();
+      for (const query of ['limit=500', 'limit=99999999999999999999']) {
+        const req = await signedRequest(`http://localhost/api/v1/feed?${query}`, 'GET');
+        const res = await route(req, env);
+        expect(res.status).toBe(200);
+        const json = (await res.json()) as ApiResponse<any>;
+        expect(json.success).toBe(true);
+        expect(json.data.meta.limit).toBe(100);
+        expect(json.data.meta.offset).toBe(0);
+      }
+
+      const validReq = await signedRequest('http://localhost/api/v1/feed?limit=15&offset=5&source_id=2', 'GET');
+      const validRes = await route(validReq, env);
+      expect(validRes.status).toBe(200);
+      const validJson = (await validRes.json()) as ApiResponse<any>;
+      expect(validJson.data.meta.limit).toBe(15);
+      expect(validJson.data.meta.offset).toBe(5);
+    });
+
+    it('rejects invalid limit, offset, and source_id on GET /api/v1/feed with JSON 400', async () => {
+      const env = makeEnv();
+      const badQueries = [
+        'limit=0',
+        'limit=-5',
+        'limit=abc',
+        'limit=1.5',
+        'limit=',
+        'limit=10&limit=20',
+        'offset=-5',
+        'offset=abc',
+        'offset=1.5',
+        'offset=',
+        'offset=9007199254740992',
+        'offset=0&offset=10',
+        'source_id=0',
+        'source_id=-5',
+        'source_id=abc',
+        'source_id=1.5',
+        'source_id=',
+        'source_id=9007199254740992',
+        'source_id=1&source_id=2',
+      ];
+      for (const query of badQueries) {
+        const req = await signedRequest(`http://localhost/api/v1/feed?${query}`, 'GET');
+        const res = await route(req, env);
+        expect(res.status, `expected 400 for ?${query}`).toBe(400);
+        expect(res.headers.get('content-type')).toContain('application/json');
+        const json = (await res.json()) as ApiResponse<unknown>;
+        expect(json.success).toBe(false);
+        expect(typeof json.error).toBe('string');
+      }
+    });
+
+    it.each([
+      '/api/v1/feed/for-you',
+      '/api/v1/feed/since-last-seen',
+    ])('%s validates limit and offset strictly with JSON 400 and preserves defaults', async (path) => {
+      const env = makeEnv();
+
+      const defaultReq = await signedRequest(`http://localhost${path}`, 'GET', undefined, false, 'u1');
+      const defaultRes = await route(defaultReq, env);
+      expect(defaultRes.status).toBe(200);
+      const defaultJson = (await defaultRes.json()) as ApiResponse<any>;
+      expect(defaultJson.data.meta.limit).toBe(20);
+      expect(defaultJson.data.meta.offset).toBe(0);
+
+      const validReq = await signedRequest(`http://localhost${path}?limit=10&offset=0`, 'GET', undefined, false, 'u1');
+      const validRes = await route(validReq, env);
+      expect(validRes.status).toBe(200);
+      const validJson = (await validRes.json()) as ApiResponse<any>;
+      expect(validJson.data.meta.limit).toBe(10);
+      expect(validJson.data.meta.offset).toBe(0);
+
+      const badQueries = [
+        'limit=0',
+        'limit=-5',
+        'limit=abc',
+        'limit=1.5',
+        'limit=',
+        'limit=51',
+        'limit=99999999999999999999',
+        'limit=10&limit=20',
+        'offset=-5',
+        'offset=abc',
+        'offset=1.5',
+        'offset=',
+        'offset=9007199254740992',
+        'offset=0&offset=5',
+      ];
+      for (const query of badQueries) {
+        const req = await signedRequest(`http://localhost${path}?${query}`, 'GET', undefined, false, 'u1');
+        const res = await route(req, env);
+        expect(res.status, `expected 400 for ${path}?${query}`).toBe(400);
+        expect(res.headers.get('content-type')).toContain('application/json');
+        const json = (await res.json()) as ApiResponse<unknown>;
+        expect(json.success).toBe(false);
+        expect(typeof json.error).toBe('string');
+      }
     });
   });
 
@@ -591,11 +706,17 @@ it('GET /api/v1/events returns active events', async () => {
   });
 
   describe('404', () => {
-    it('returns 404 for unknown endpoint', async () => {
+    it('returns JSON 404 for unknown /api/* endpoints', async () => {
       const env = makeEnv();
-      const req = await signedRequest('http://localhost/api/v1/unknown', 'GET');
-      const res = await route(req, env);
-      expect(res.status).toBe(404);
+      for (const url of ['http://localhost/api/v1/unknown', 'http://localhost/api/unknown']) {
+        const req = await signedRequest(url, 'GET');
+        const res = await route(req, env);
+        expect(res.status).toBe(404);
+        expect(res.headers.get('content-type')).toContain('application/json');
+        const json = (await res.json()) as ApiResponse<unknown>;
+        expect(json.success).toBe(false);
+        expect(json.error).toBe('Endpoint not found');
+      }
     });
   });
 });
