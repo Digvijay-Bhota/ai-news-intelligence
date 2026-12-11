@@ -380,9 +380,11 @@ status updates described below.
 
 ### 2026-12-11 — release of `11de28f37f1a3eab83e44627d3cf0283f1a6d606`
 
-Released "preserve last successful Daily Briefing" from PR #39. Workers CI and Frontend CI passed
-on the exact commit (push to `main`). Deployed manually with Wrangler 3.114.17 from a worktree
-pinned to the exact commit. Times are UTC.
+Released "preserve last successful Daily Briefing" from PR #39. On the push to `main` for this
+commit, the Workers CI run failed once with the known vitest-pool-workers "fetch failed / other
+side closed" runner flake (a test file was silently dropped) and passed on rerun (52 files, 786
+tests); Frontend CI passed. Deployed manually with Wrangler 3.114.17 from a worktree pinned to
+the exact commit. Times are UTC.
 
 **Source and pre-release state**:
 
@@ -429,13 +431,21 @@ Rollback targets are backend `54f4d8da-71ff-4bf3-ab4c-26ba417970b3` and frontend
 - PR #40 (ground stored briefs on their own article IDs; also reports `updated_at` as
   `generated_at`, which production still reports as the brief row's `created_at`).
 - PR #41 (remove brief-stage table existence checks in the orchestrator).
-- PR #42 (Gemini attempt telemetry): migration 0016 is not applied, and telemetry is off.
-- PR #43 (CI Vitest concurrency cap and test-file guard).
+
+**Merged to `main` after this release**:
+
+- PR #43 merged to `main` as `1018a0514a77bfb861b226faa0f34197df28f146` (CI-only: Workers tests
+  run in batches of 2 files, with a guard step that fails if a discovered test file did not
+  execute); nothing to deploy.
+- PR #42 (Gemini attempt telemetry) merged to `main` as
+  `3a053b4563d6dbf5767b8e6492079529ae6e5a54`; migration 0016 NOT applied; telemetry OFF by
+  default; nothing deployed.
 
 **Observations**:
 
 - Frontend Wrangler commands print harmless "unexpected fields" warnings from the generated
   configuration.
+- The real backend health route is `/api/v1/health`; `/health` returns 404.
 - Known pre-existing conditions, not caused by this release: TechCrunch fetches fail with
   `Forbidden`; the briefs stage often generates 0 briefs (it generated 1 in job `5855`); a
   `completed` run status can mask failures inside individual stages.
