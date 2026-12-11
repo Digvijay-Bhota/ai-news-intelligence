@@ -25,9 +25,59 @@ function requireString(val: any, name: string): string {
   return trimmed;
 }
 
+const COMMUNITY_CURSOR_ID_PATTERN = /^[a-zA-Z0-9-]+$/;
+const COMMUNITY_CURSOR_MAX_ID_LENGTH = 128;
+
+export interface ParsedCommunityCursor {
+  createdAt: number;
+  postId: string;
+}
+
+/**
+ * Parse the opaque community listing cursor (`<created_at>_<id>`), where
+ * `created_at` is a non-negative safe integer and `id` matches `[a-zA-Z0-9-]+`
+ * without underscores. Rejects empty, repeated, non-numeric, negative,
+ * multi-part, or unsafe-integer cursors with `BadRequestError` (400).
+ */
+export function parseCommunityCursor(searchParams: URLSearchParams): ParsedCommunityCursor | null {
+  const values = searchParams.getAll('cursor');
+  if (values.length === 0) return null;
+  if (values.length > 1) {
+    throw new BadRequestError('cursor must not be repeated');
+  }
+
+  const raw = values[0];
+  const underscoreIndex = raw.indexOf('_');
+  if (underscoreIndex === -1) {
+    throw new BadRequestError('Invalid cursor format');
+  }
+
+  const createdAtPart = raw.slice(0, underscoreIndex);
+  const postIdPart = raw.slice(underscoreIndex + 1);
+
+  if (!/^\d+$/.test(createdAtPart)) {
+    throw new BadRequestError('Invalid cursor format');
+  }
+
+  const createdAt = Number(createdAtPart);
+  if (!Number.isSafeInteger(createdAt)) {
+    throw new BadRequestError('Invalid cursor format');
+  }
+
+  if (
+    postIdPart.length === 0 ||
+    postIdPart.length > COMMUNITY_CURSOR_MAX_ID_LENGTH ||
+    !COMMUNITY_CURSOR_ID_PATTERN.test(postIdPart)
+  ) {
+    throw new BadRequestError('Invalid cursor format');
+  }
+
+  return { createdAt, postId: postIdPart };
+}
+
 export async function handleGetCommunityPosts(request: Request, env: Env, eventHash: string): Promise<Response> {
   const url = new URL(request.url);
-  const cursor = url.searchParams.get('cursor');
+  const parsedCursor = parseCommunityCursor(url.searchParams);
   
   const event = await env.DB.prepare('SELECT id FROM events WHERE event_hash = ?').bind(eventHash).first<{ id: number }>();
   if (!event) throw new NotFoundError('Event not found');
@@ -46,14 +96,9 @@ export async function handleGetCommunityPosts(request: Request, env: Env, eventH
   `;
   const params: any[] = [event.id];
   
-  if (cursor) {
+  if (parsedCursor) {
     q += ` AND (p.created_at < ? OR (p.created_at = ? AND p.id < ?))`;
-    const parts = cursor.split('_');
-    if (parts.length === 2) {
-      params.push(parseInt(parts[0], 10), parseInt(parts[0], 10), parts[1]);
-    } else {
-      params.push(0, 0, '');
-    }
+    params.push(parsedCursor.createdAt, parsedCursor.createdAt, parsedCursor.postId);
   }
   
   q += ` ORDER BY p.created_at DESC, p.id DESC LIMIT 50`;
