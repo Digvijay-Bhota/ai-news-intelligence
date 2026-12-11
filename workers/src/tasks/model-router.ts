@@ -10,6 +10,7 @@
 
 import type { Env } from '../types';
 import { classifyGeminiFailure, type GeminiFailureClass } from './gemini-errors';
+import { runGeminiAttempt, runGeminiInvocation } from './gemini-telemetry';
 
 /** Stable, free-tier models this Worker may call. Nothing outside this list is ever used. */
 export const ALLOWED_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.6-flash'] as const;
@@ -230,6 +231,21 @@ export async function runGeminiTask<T>(
   attempt: (model: AllowedModel) => Promise<T>,
   deps: RouterDeps = defaultDeps
 ): Promise<TaskResult<T>> {
+  // Attempt telemetry observes the call; it never alters routing (see gemini-telemetry.ts).
+  return runGeminiInvocation(task, () => runGeminiTaskRoute(env, task, attempt, deps), isGeminiDeferredError);
+}
+
+/** Whether a task error is a deferral (no eligible model) rather than a failure. */
+export function isGeminiDeferredError(error: unknown): boolean {
+  return error instanceof GeminiDeferredError;
+}
+
+async function runGeminiTaskRoute<T>(
+  env: Pick<Env, 'CACHE' | 'GEMINI_MODEL_ROUTES'>,
+  task: GeminiTask,
+  attempt: (model: AllowedModel) => Promise<T>,
+  deps: RouterDeps
+): Promise<TaskResult<T>> {
   const attempts: AttemptRecord[] = [];
   let calls = 0;
   let lastError: unknown;
@@ -247,7 +263,7 @@ export async function runGeminiTask<T>(
     for (let i = 0; i < MAX_ATTEMPTS_PER_MODEL && calls < MAX_ATTEMPTS_PER_TASK; i++) {
       calls++;
       try {
-        return { value: await attempt(model), model, attempts };
+        return { value: await runGeminiAttempt(model, false, () => attempt(model)), model, attempts };
       } catch (error) {
         lastError = error;
         const f = classifyGeminiFailure(error);
