@@ -76,10 +76,10 @@ Rollout, in this order:
 2. **Apply the migration** (writes, separate approval):
    `npx wrangler d1 execute ai-news-db --remote --file=../d1/migrations/0016_gemini_attempts.sql`
 3. **Re-check** (read-only): the same command now returns the table and the index.
-4. **Deploy the backend with telemetry OFF** (C, step 2): `workers/wrangler.toml` does not set
-   `GEMINI_TELEMETRY_ENABLED`.
-5. **Verify nothing changed** (read-only), after the next hourly cron: the usual backend checks in
-   D pass, and
+4. **Deploy the backend with telemetry OFF** (C, step 2). Historical: done in release 2
+   (2026-12-11), when `workers/wrangler.toml` did not yet set `GEMINI_TELEMETRY_ENABLED`.
+5. **Verify nothing changed** (read-only; historical, release 2), after the next hourly cron: the
+   usual backend checks in D pass, and
    `npx wrangler d1 execute ai-news-db --remote --command "SELECT COUNT(*) FROM gemini_attempts;"`
    returns 0.
 6. **Enable telemetry: a separate, approved production change.** Add
@@ -89,20 +89,26 @@ Rollout, in this order:
 7. **After the next hourly cron**, one small read-only check (replace the date with today's
    Pacific date):
    `npx wrangler d1 execute ai-news-db --remote --command "SELECT outcome, COUNT(*) FROM gemini_attempts WHERE pacific_date='<YYYY-MM-DD>' GROUP BY outcome;"`
+   The first cron after enabling may legitimately write 0 rows if it made no Gemini calls; judge
+   it by that run's Gemini activity.
 
-- **Rollback:** set `GEMINI_TELEMETRY_ENABLED` back to `"false"`, or remove it (unset means off),
-  and redeploy. Capture and writes stop entirely; ingestion, routing, cooldowns and responses do
-  not depend on it. Rolling back the Worker version (E) also works. The table is additive and
-  inert, so leave it in place. Dropping it (`DROP TABLE IF EXISTS gemini_attempts;`, which also
-  drops its index) is a separate, explicitly approved write.
-- **Enabling and rolling back now that 0016 is applied.** `workers/wrangler.toml` sets
+- **Enabling, now that 0016 is applied:** `workers/wrangler.toml` sets
   `GEMINI_TELEMETRY_ENABLED = "true"` under `[vars]` (15 vars). Enable = the reviewed `[vars]`
   PR is merged, then the backend is redeployed from the merged commit after the owner's GO
   (never between minute 55 and minute 05 UTC), then the step 7 check after the next hourly cron.
-  Roll back = remove the var in a reviewed PR and redeploy (capture and writes stop at once), or
-  `npx wrangler rollback <previous version id>` for an immediate return. After a `wrangler
-  rollback`, the next deploy from `main` turns telemetry back on unless the var has also been
-  removed there. Rows already written stay; pruning runs only while telemetry is on.
+- **Rollback, two ways:**
+  - **Remove the var** (unset means off; any value other than `"true"` also means off) in a
+    reviewed PR and redeploy from `main`. This keeps any newer code fixes.
+  - **`npx wrangler rollback <previous version id>`** (E). This restores that version's code and
+    vars together, so it also undoes code shipped with the telemetry deploy. It applies at once
+    to new invocations only: one already running finishes on the old version and may still
+    flush its rows. The next deploy from `main` turns telemetry back on unless the var has also
+    been removed there.
+
+  Either way, ingestion, routing, cooldowns and responses do not depend on telemetry. Rows already
+  written stay, and pruning runs only while telemetry is on. The table is additive and inert, so
+  leave it in place. Dropping it (`DROP TABLE IF EXISTS gemini_attempts;`, which also drops its
+  index) is a separate, explicitly approved write.
 - **Enabled before the migration:** the single telemetry write fails, is caught, and logs
   `{"event":"gemini_telemetry_write_failed","rows":N}`. Nothing else is affected.
 - **Write budget (free tier: 100k rows written per day), when enabled:** each attempt row costs 2
