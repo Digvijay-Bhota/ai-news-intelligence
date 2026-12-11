@@ -611,4 +611,107 @@ Deployment used the top-level Worker configuration, with no `--env`. Rollback ta
   `Forbidden`; a `completed` run status can mask failures inside individual stages.
 - No D1 Time Travel restore or rollback was required.
 
+### 2026-12-11 — release of `21d03d8f9c2b7fb4be1ee9116757091ae0f2ba2f` (release 5)
+
+Released PRs #49 (HTML entity decoding of article title and summary when serving the API), #50
+(strict community cursor validation) and #51 (Gemini attempt telemetry enabled). Backend only:
+no migration, no frontend change. Release 4 (`0bc58c5`, PRs #49 and #50) was prepared but never
+deployed on its own; its changes shipped here, so its checks are part of this release. Workers
+CI and Frontend CI passed on the exact commit (push to `main`; Workers: 57 files / 847 tests,
+ledger 4 files / 64 tests, every discovered test file executed). Deployed manually with Wrangler
+3.114.17 from a clean, locked worktree pinned to the exact commit. Times are UTC.
+
+**Source and pre-release state** (read-only):
+
+- Commit `21d03d8f9c2b7fb4be1ee9116757091ae0f2ba2f`. PRs merged to `main` since the previous
+  release (`32794f3`), in order:
+
+  | PR | Merge commit | Change |
+  |---|---|---|
+  | #48 | `6efdc5554b4f09ae165f291d45d375a2041c9d27` | Docs only: release record for release 3 |
+  | #49 | `d00bebe2dc6472c02003781ed33af7a42ec967a7` | Decode HTML entities once in article `title` and `summary` when serving `/api/v1/feed`, `/api/v1/events/:hash` and `/api/v1/articles/:id`; stored D1 rows unchanged |
+  | #50 | `0bc58c5923dc341cffb0acbfd62b018ae3048bfe` | Validate the community cursor (`<created_at>_<id>`); empty, repeated or malformed cursors return JSON 400 |
+  | #51 | `21d03d8f9c2b7fb4be1ee9116757091ae0f2ba2f` | `GEMINI_TELEMETRY_ENABLED = "true"` under `[vars]` in `workers/wrangler.toml`; runbook enable and rollback notes |
+
+- Before deploy, backend served `37234753-ea17-4f19-9298-05651aeb588c` and frontend served
+  `d9c20ce6-5a3a-4c76-afe7-3b9440673fff`, each at 100%.
+- `frontend/` and `d1/` are unchanged since `32794f3`, so the frontend was not redeployed and no
+  migration was needed. `workers/wrangler.toml` now has 15 `[vars]`: the previous 14 plus
+  `GEMINI_TELEMETRY_ENABLED = "true"`, no `[env.*]`. `wrangler deploy --dry-run` listed only KV
+  `CACHE`, D1 `DB` and those 15 vars.
+- Baseline at 15:49: 2,872 `articles_raw` rows, 2,872 `dedup_hashes`, 0 duplicate
+  `(source_id, url)` groups, 0 `gemini_attempts`, 8,306 `ai_jobs` rows; pipeline jobs
+  `5858`–`5860` all `completed` in 57 s, 136 s and 30 s. Job `5861` (16:00, still on the previous
+  backend) completed in 93 s and inserted 4 articles (2,876).
+- Before deploy, through the frontend proxy: article 2623 and its event returned the stored title
+  with raw `&#8217;`; the community listing returned HTTP 200 for `?cursor=abc`.
+- D1 recovery bookmark captured at 2026-12-11T16:05:25Z, before deployment:
+  `00000b6c-00000000-0000513e-5fe697eb4a09092dc058e910b7b4073b` (not restored).
+
+**Changes and deployment**:
+
+| Step | Time (UTC) | Before | After |
+|---|---|---|---|
+| Backend deploy | 16:05:36 | `37234753-ea17-4f19-9298-05651aeb588c` | `1dc1368e-2b20-47ec-8d2d-87c3a6e4035f` (100%) |
+| Frontend deploy | — | `d9c20ce6-5a3a-4c76-afe7-3b9440673fff` | Not redeployed; frontend code unchanged |
+
+The owner's GO arrived at 15:59, inside the minute 55 to minute 05 window, so the deploy waited
+until 16:05. Deployment used the top-level Worker configuration, with no `--env`. Rollback target
+is backend `37234753-ea17-4f19-9298-05651aeb588c` (see E); rolling back also undoes #49 and #50.
+To turn off only telemetry, remove the var in a reviewed PR and redeploy (see *Migration 0016*).
+
+**Verification after deployment**:
+
+- `wrangler deployments list`: `1dc1368e-2b20-47ec-8d2d-87c3a6e4035f` at 100%.
+  `GET /api/v1/health` returned HTTP 200. The frontend `/events/<hash>` page returned HTTP 200.
+- Feed, through the frontend's signed `/api/feed` proxy: `limit=5` returned HTTP 200 and
+  `limit=-5` HTTP 400. The 20 newest feed items contained no raw entities.
+- **Read-time decoding (#49):** article 2623 through `/api/articles/2623` and in the event's
+  article list returned `Google Meet’s new ‘Capturing’ badge shows a call is being recorded`;
+  the D1 row still stores `Google Meet&#8217;s new &#8216;Capturing&#8217; …` (unchanged).
+- **Community cursor (#50):** the first page returned HTTP 200; `?cursor=abc` returned HTTP 400
+  with `{"success":false,"error":"Invalid cursor format"}` (HTTP 200 before this release).
+- The first scheduled run on the new backend was job `5862`. It ran from 17:00:07Z to 17:01:37Z
+  (90 s, within the baseline range) with status `completed`, no `error_message`, and
+  `failed_stage: null`. Sources: Ars Technica healthy (parsed 20, inserted 2), The Verge healthy
+  (parsed 10, inserted 1), TechCrunch down (`Forbidden`, pre-existing). Processing: 3 attempted,
+  3 succeeded. Briefs: 5 events, 2 generated, 0 failed.
+- `articles_raw` and `dedup_hashes` each grew by 3 (to 2,879), matching the run's inserts;
+  duplicate `(source_id, url)` groups stayed at 0.
+- **Telemetry (#51):** job `5862` made Gemini calls (7 new `ai_jobs` rows, 3 articles processed,
+  2 briefs generated), and `gemini_attempts` grew from 0 to 11 rows, all from that run
+  (17:00:19Z–17:01:23Z, Pacific date `2026-12-11`):
+
+  | Task | Model | Outcome | HTTP | Error class | Rows | Latency (ms) |
+  |---|---|---|---|---|---|---|
+  | `enrichment` | `gemini-3.5-flash-lite` | success | 200 | — | 3 | 1,120–15,235 |
+  | `event_match` | `gemini-3.5-flash-lite` | success | 200 | — | 2 | 688–8,340 |
+  | `event_brief` | `gemini-3.5-flash-lite` | success | 200 | — | 1 | 2,323 |
+  | `event_brief` | `gemini-3.5-flash-lite` | retried | 503 | `server` | 2 | 162–973 |
+  | `event_brief` | `gemini-3.1-flash-lite` | success | 200 | — | 1 | 1,166 |
+  | `claim_comparison` | `gemini-3.5-flash-lite` | success | 200 | — | 2 | 9,045–10,483 |
+
+  Every task, model, outcome and error class is in its closed set (0 rows outside it), no row
+  is an escalation, every `correlation_id` is a 36-character UUID and every `pacific_date` is a
+  `YYYY-MM-DD` date. Token counts are filled on all 9 HTTP 200 rows and null on the 2 HTTP 503
+  rows (no usage in an error response). The table has no free-text columns. The second brief
+  fell back to `gemini-3.1-flash-lite` after two 503s on `gemini-3.5-flash-lite`, which matches
+  the 2 briefs generated.
+
+**Still pending**:
+
+- Gemini inputs are not entity-decoded: one stored brief (`event_briefs` id 2244, event 996)
+  contains `[&#8230;]` copied from a raw summary into a `claim_context`, which the frontend shows
+  literally.
+- Rows stored before release 3 keep their encoded text in D1 (about 1,300 rows); #49 decodes
+  them when they are served, so no backfill is needed for display.
+
+**Observations**:
+
+- Known pre-existing conditions, not caused by this release: TechCrunch fetches fail with
+  `Forbidden`; a `completed` run status can mask failures inside individual stages.
+- `ai_jobs.created_at` has no index; counting one run's `ai_jobs` rows reads the whole table
+  (about 8k rows). Keep such checks occasional.
+- No D1 Time Travel restore or rollback was required.
+
 Record each future release here in the same form.
