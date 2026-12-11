@@ -33,7 +33,7 @@ import { parseBody } from './middleware/body-limit';
 import { createDbClient } from './db/client';
 import { withCache, generateCacheKey } from './utils/cache';
 import { sanitizeArticleImageFields } from './utils/article-image';
-import { requireString, optionalString, optionalNumber } from './middleware/validate';
+import { requireString, optionalString, optionalNumber, parseBoundedIntParam } from './middleware/validate';
 import { computeArticleFingerprint, generateAndSaveEventBrief, parseStoredEventBrief } from './tasks/brief-generator';
 import { generateAndSaveNarrativeDelta } from './tasks/narrative-delta-generator';
 import { generateAndSaveClaimComparisons } from './tasks/claim-comparison-generator';
@@ -124,7 +124,6 @@ async function handleGetEvents(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const freshness = url.searchParams.get('freshness');
   const severity = url.searchParams.get('severity');
-  const min_articles_str = url.searchParams.get('min_articles');
   const sort = url.searchParams.get('sort');
 
   if (freshness && !['developing', 'active', 'stale'].includes(freshness)) {
@@ -137,16 +136,10 @@ async function handleGetEvents(request: Request, env: Env): Promise<Response> {
     throw new BadRequestError('Invalid sort parameter');
   }
 
-  let min_articles = 0;
-  if (min_articles_str) {
-    if (!/^\d+$/.test(min_articles_str)) {
-      throw new BadRequestError('min_articles must be a non-negative integer');
-    }
-    min_articles = parseInt(min_articles_str, 10);
-    if (!Number.isSafeInteger(min_articles)) {
-      throw new BadRequestError('min_articles is too large');
-    }
-  }
+  const min_articles = parseBoundedIntParam(url.searchParams, 'min_articles', {
+    defaultValue: 0,
+    min: 0,
+  });
 
   const cacheKey = generateCacheKey('active_events', {
     freshness: freshness ?? undefined,
@@ -539,9 +532,19 @@ async function handleGenerateEventBrief(_request: Request, env: Env, hash: strin
 
 async function handleFeed(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
-  const limit = Math.min(parseInt(url.searchParams.get('limit') ?? '20', 10), 100);
-  const offset = parseInt(url.searchParams.get('offset') ?? '0', 10);
-  const sourceId = url.searchParams.get('source_id');
+  const limit = parseBoundedIntParam(url.searchParams, 'limit', {
+    defaultValue: 20,
+    min: 1,
+    max: 100,
+    clampMax: true,
+  });
+  const offset = parseBoundedIntParam(url.searchParams, 'offset', {
+    defaultValue: 0,
+    min: 0,
+  });
+  const sourceId = parseBoundedIntParam(url.searchParams, 'source_id', {
+    min: 1,
+  });
   const q = url.searchParams.get('q');
   const topic = url.searchParams.get('topic');
   const topicsParam = url.searchParams.get('topics');
@@ -553,7 +556,7 @@ async function handleFeed(request: Request, env: Env): Promise<Response> {
   const cacheKey = generateCacheKey('feed', {
     limit,
     offset,
-    sourceId: sourceId ?? undefined,
+    sourceId,
     q: q ?? undefined,
     topic: topic ?? undefined,
     topics: topics ? topics.join(',') : undefined,
@@ -566,7 +569,7 @@ async function handleFeed(request: Request, env: Env): Promise<Response> {
       const db = createDbClient(env);
       const res = await db.listArticles({
         limit, offset,
-        source_id: sourceId ? parseInt(sourceId, 10) : undefined,
+        source_id: sourceId,
         source_names: sourceNames,
         q: q ? q.slice(0, 100) : undefined, // Safe truncation
         topic_slug: topic ? topic.slice(0, 100) : undefined,
@@ -746,30 +749,15 @@ async function handlePersonalizedFeed(request: Request, env: Env, auth: AuthCont
     throw new ForbiddenError('User ID mismatch');
   }
 
-  const limitParam = url.searchParams.get('limit');
-  const offsetParam = url.searchParams.get('offset');
-
-  let limit = 20;
-  if (limitParam !== null) {
-    if (!/^\d+$/.test(limitParam)) {
-      throw new BadRequestError('limit must be a positive integer');
-    }
-    limit = parseInt(limitParam, 10);
-    if (limit < 1 || limit > 50) {
-      throw new BadRequestError('limit must be between 1 and 50');
-    }
-  }
-
-  let offset = 0;
-  if (offsetParam !== null) {
-    if (!/^\d+$/.test(offsetParam)) {
-      throw new BadRequestError('offset must be a non-negative integer');
-    }
-    offset = parseInt(offsetParam, 10);
-    if (offset < 0 || !Number.isSafeInteger(offset)) {
-      throw new BadRequestError('offset is invalid');
-    }
-  }
+  const limit = parseBoundedIntParam(url.searchParams, 'limit', {
+    defaultValue: 20,
+    min: 1,
+    max: 50,
+  });
+  const offset = parseBoundedIntParam(url.searchParams, 'offset', {
+    defaultValue: 0,
+    min: 0,
+  });
 
   const db = createDbClient(env);
   await db.getOrCreateUser(userId);
@@ -787,30 +775,15 @@ async function handleSinceLastSeenFeed(request: Request, env: Env, auth: AuthCon
     throw new ForbiddenError('User ID mismatch');
   }
 
-  const limitParam = url.searchParams.get('limit');
-  const offsetParam = url.searchParams.get('offset');
-
-  let limit = 20;
-  if (limitParam !== null) {
-    if (!/^\d+$/.test(limitParam)) {
-      throw new BadRequestError('limit must be a positive integer');
-    }
-    limit = parseInt(limitParam, 10);
-    if (limit < 1 || limit > 50) {
-      throw new BadRequestError('limit must be between 1 and 50');
-    }
-  }
-
-  let offset = 0;
-  if (offsetParam !== null) {
-    if (!/^\d+$/.test(offsetParam)) {
-      throw new BadRequestError('offset must be a non-negative integer');
-    }
-    offset = parseInt(offsetParam, 10);
-    if (offset < 0 || !Number.isSafeInteger(offset)) {
-      throw new BadRequestError('offset is invalid');
-    }
-  }
+  const limit = parseBoundedIntParam(url.searchParams, 'limit', {
+    defaultValue: 20,
+    min: 1,
+    max: 50,
+  });
+  const offset = parseBoundedIntParam(url.searchParams, 'offset', {
+    defaultValue: 0,
+    min: 0,
+  });
 
   const db = createDbClient(env);
   const now = Math.floor(Date.now() / 1000);
