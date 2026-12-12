@@ -197,7 +197,7 @@ describe('pipeline runs with the circuit breaker (local D1)', () => {
     expect(row.status).toBe('completed');
     expect(row.error_message).toBeNull();
     expect(summary.sources.find((s: any) => s.id === broken.id)).toEqual({
-      id: broken.id, name: 'Broken', outcome: 'down', parsed: null, inserted: null, newest_published_at: null,
+      id: broken.id, name: 'Broken', outcome: 'down', parsed: null, inserted: null, held_back: null, newest_published_at: null,
       error: 'Failed to fetch https://feeds.example.test/a.xml: Forbidden',
     });
     expect(summary.sources.find((s: any) => s.id === working.id)).toMatchObject({ outcome: 'healthy', parsed: 1, inserted: 1 });
