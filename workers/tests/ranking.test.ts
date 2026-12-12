@@ -290,34 +290,52 @@ describe('Ranking Engine (Phase 11B)', () => {
   });
 
   describe('Severity (+15 critical, +10 warning/high, 0 other)', () => {
+    // Severity points need a corroborated event (two or more sources); the
+    // +10 for two sources is coverage, so severity adds on top of it.
+    const corroborated = { ...baseEvent, source_count: 2 };
+
     it('awards +15 for critical', () => {
       const event: RankingEvent = {
-        ...baseEvent,
+        ...corroborated,
         severity: 'critical',
       };
       const res = scoreEvent(event, emptyFollows, NOW);
-      expect(res.score).toBe(15);
+      expect(res.score).toBe(10 + 15);
       expect(res.rank_reasons).toContain('High Severity Alert');
     });
 
     it('awards +10 for warning', () => {
       const event: RankingEvent = {
-        ...baseEvent,
+        ...corroborated,
         severity: 'warning',
       };
       const res = scoreEvent(event, emptyFollows, NOW);
-      expect(res.score).toBe(10);
+      expect(res.score).toBe(10 + 10);
       expect(res.rank_reasons).toContain('High Severity Alert');
     });
 
     it('awards +10 for high', () => {
       const event: RankingEvent = {
-        ...baseEvent,
+        ...corroborated,
         severity: 'high',
       };
       const res = scoreEvent(event, emptyFollows, NOW);
-      expect(res.score).toBe(10);
+      expect(res.score).toBe(10 + 10);
       expect(res.rank_reasons).toContain('High Severity Alert');
+    });
+
+    it('awards 0 to a single-source event whatever its stored severity (capped at medium)', () => {
+      for (const sev of ['critical', 'high', 'warning']) {
+        const res = scoreEvent({ ...baseEvent, source_count: 1, severity: sev }, emptyFollows, NOW);
+        expect(res.score).toBe(0);
+        expect(res.rank_reasons).not.toContain('High Severity Alert');
+      }
+    });
+
+    it('ranks a single-source critical event below an otherwise identical corroborated medium event', () => {
+      const single = { ...baseEvent, id: 1, hash: 'single', source_count: 1, severity: 'critical' };
+      const corroboratedMedium = { ...baseEvent, id: 2, hash: 'multi', source_count: 2, severity: 'medium' };
+      expect(rankEvents([single, corroboratedMedium], emptyFollows, NOW).map((r) => r.event.hash)).toEqual(['multi', 'single']);
     });
 
     it('awards 0 for info / medium / low', () => {

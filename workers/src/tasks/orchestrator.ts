@@ -7,6 +7,9 @@ import { createDbClient } from '../db/client';
 import { fetchAndIngest, hasFeedUrl, type FetchTiming } from './fetcher';
 import { sourceBreakerDecision } from './source-breaker';
 import { processArticle } from './processor';
+import { relevanceDropReason, type RelevanceDropReason } from '../utils/relevance';
+import { decodeHtmlEntities } from '../utils/html-entities';
+import type { ArticleRaw } from '../types';
 import { computeArticleFingerprint, EventBriefLeaseHeldError, generateAndSaveEventBrief } from './brief-generator';
 import { generateAndSaveNarrativeDelta } from './narrative-delta-generator';
 import { generateAndSaveClaimComparisons } from './claim-comparison-generator';
@@ -96,6 +99,38 @@ export interface SourceRunWarning {
   next_probe_at: number | null;
 }
 
+export type RelevanceFilterCounts = { total: number } & Record<RelevanceDropReason, number>;
+
+function emptyRelevanceCounts(): RelevanceFilterCounts {
+  return { total: 0, deals: 0, buying_guide: 0, entertainment: 0, gaming: 0 };
+}
+
+/**
+ * Relevance filter (utils/relevance.ts): marks the clearly off-topic pending
+ * articles 'filtered' (one D1 statement for up to 90) so they never reach
+ * Gemini, counts them by reason, and returns the others in their order.
+ */
+async function dropIrrelevantArticles(
+  db: ReturnType<typeof createDbClient>,
+  articles: ArticleRaw[],
+  counts: RelevanceFilterCounts
+): Promise<ArticleRaw[]> {
+  const reasons = new Map<number, RelevanceDropReason>();
+  const kept: ArticleRaw[] = [];
+  for (const article of articles) {
+    const reason = relevanceDropReason(decodeHtmlEntities(article.title ?? ''));
+    if (reason) reasons.set(article.id, reason);
+    else kept.push(article);
+  }
+  if (reasons.size > 0) {
+    for (const id of await db.markArticlesFiltered([...reasons.keys()])) {
+      counts.total++;
+      counts[reasons.get(id)!]++;
+    }
+  }
+  return kept;
+}
+
 export interface ProcessingCounts {
   attempted: number;
   succeeded: number;
@@ -123,6 +158,12 @@ export interface PipelineRunSummary {
    */
   warnings: SourceRunWarning[];
   processing: ProcessingCounts | null;
+  /**
+   * Pending articles the relevance filter dropped this run (status 'filtered',
+   * never sent to Gemini), by reason; see utils/relevance.ts. They do not
+   * count toward the per-run article limit.
+   */
+  relevance_filtered: RelevanceFilterCounts | null;
   stale_articles_recovered: number | null;
   retries: ProcessingCounts | null;
   briefs: {
@@ -211,6 +252,7 @@ async function runPipelineCounted(env: Env, counter: D1QueryCounter, budget: Run
     sources: [],
     warnings: [],
     processing: null,
+    relevance_filtered: null,
     stale_articles_recovered: null,
     retries: null,
     briefs: null,
@@ -326,7 +368,9 @@ async function runPipelineCounted(env: Env, counter: D1QueryCounter, budget: Run
 
     // 2. Processing (Pending)
     stage = 'processing';
-    const { articles } = await db.listArticles({ status: 'pending', limit: 100 });
+    const listed = await db.listArticles({ status: 'pending', limit: 100 });
+    const relevance = (summary.relevance_filtered = emptyRelevanceCounts());
+    const articles = await dropIrrelevantArticles(db, listed.articles, relevance);
     const processing = (summary.processing = emptyCounts());
     let totalAttempts = 0;
     // An article gets at most one processing attempt per run, and a deferral

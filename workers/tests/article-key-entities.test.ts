@@ -112,7 +112,8 @@ describe('GET /api/v1/articles/:id extracted_entities (local D1)', () => {
       id: 1, external_id: 'ext-1', title: 'Story 1', summary: 'Summary', cleaned_text: 'Cleaned 1',
       url: 'https://news.example.test/1', source: 'The Verge', published_at: 1760000000,
       topics: [{ name: 'OpenAI', slug: 'openai' }],
-      events: [{ event_hash: 'evt-1', title: EVENT.title, description: EVENT.description, severity: EVENT.severity, started_at: 1760000000 }],
+      // The event has one source, so its stored 'high' is served as 'medium' (utils/severity.ts).
+      events: [{ event_hash: 'evt-1', title: EVENT.title, description: EVENT.description, severity: 'medium', started_at: 1760000000 }],
       // Approved host for The Verge: image fields still go through re-validation.
       image_url: VERGE_IMAGE, image_credit: 'Photo Desk',
     });
