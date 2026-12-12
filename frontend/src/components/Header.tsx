@@ -6,6 +6,7 @@ import Link from 'next/link';
 
 const navLinks: { name: string; href: string }[] = [
   { name: 'Intelligence', href: '/' },
+  { name: 'Event Intelligence', href: '/intelligence' },
   { name: 'Events', href: '/events' },
   { name: 'For You', href: '/foryou' },
   { name: 'Topics', href: '/topics' },
@@ -21,23 +22,23 @@ export function Header() {
     <header className="sticky top-0 z-20 bg-surface border-b border-divider">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Top bar */}
-        <div className="flex items-center justify-between h-14">
+        <div className="flex items-center justify-between gap-6 h-14">
           {/* Wordmark */}
           <Link
             href="/"
-            className="font-serif font-bold text-ink text-xl tracking-tight focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
+            className="font-serif font-bold text-ink text-xl tracking-tight shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
             aria-label="AI News Intelligence — Home"
           >
             Intelligence
           </Link>
 
           {/* Desktop nav */}
-          <nav aria-label="Primary navigation" className="hidden sm:flex items-center gap-6">
+          <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-4 lg:gap-6">
             {navLinks.map(link => (
               <Link
                 key={link.href}
                 href={link.href}
-                className={`font-sans text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded ${
+                className={`font-sans text-[13px] font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded ${
                   pathname === link.href
                     ? 'text-ink border-b-2 border-ink pb-0.5'
                     : 'text-slate hover:text-charcoal'
@@ -51,7 +52,7 @@ export function Header() {
 
           {/* Mobile hamburger */}
           <button
-            className="sm:hidden p-2 text-slate hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
+            className="md:hidden p-2 text-slate hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
             onClick={() => setMenuOpen(o => !o)}
             aria-expanded={menuOpen}
             aria-label="Toggle navigation menu"
@@ -69,7 +70,7 @@ export function Header() {
       {menuOpen && (
         <nav
           aria-label="Mobile navigation"
-          className="sm:hidden border-t border-divider bg-surface"
+          className="md:hidden border-t border-divider bg-surface"
         >
           {navLinks.map(link => (
             <Link
