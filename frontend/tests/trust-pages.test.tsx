@@ -133,6 +133,13 @@ describe('every story card leads to its original sources', () => {
     expect(screen.getByRole('link', { name: 'Original articles for: Chip launch' })).toHaveAttribute('href', '/events/abc123#source-material');
   });
 
+  it('a compact EventCard without source names still links to the event source list', () => {
+    render(<EventCard event={{ ...event, sources: undefined }} compact />);
+    const link = screen.getByRole('link', { name: 'Original articles for: Chip launch' });
+    expect(link).toHaveAttribute('href', '/events/abc123#source-material');
+    expect(link).toHaveTextContent('2 articles');
+  });
+
   it('EventIntelligenceCard links to the event source list', () => {
     const item: EventIntelligenceItem = {
       hash: 'abc123',

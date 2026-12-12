@@ -155,11 +155,15 @@ export function EventCard({
           </Link>
         </h3>
         <Metadata>
-          {event.sources && event.sources.length > 0 && (
-            <SourceListLink hash={event.hash} title={event.title}>
+          <SourceListLink hash={event.hash} title={event.title}>
+            {event.sources && event.sources.length > 0 ? (
               <SourceChip name={event.sources[0]} />
-            </SourceListLink>
-          )}
+            ) : (
+              <span>
+                {event.article_count} {event.article_count === 1 ? 'article' : 'articles'}
+              </span>
+            )}
+          </SourceListLink>
           {event.last_published_at && <span>{formatRelativeTime(event.last_published_at)}</span>}
         </Metadata>
       </article>
