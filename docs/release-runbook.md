@@ -856,4 +856,76 @@ Wrangler 3.114.17 from a clean, locked worktree pinned to the exact commit. Time
   `/foryou` and `/saved` pages have no `<h1>`; source favicons are loaded from `www.google.com`.
 - No D1 Time Travel restore or rollback was required.
 
+### 2026-12-12 — release of `e8dd950d758fb75a232d2cd4c643aaec68f52bf3` (release 8)
+
+Released PRs #60 (three new sources, per-source cap and per-run subrequest budget), #61 (event
+matching candidates) and #62 (single-source severity cap, categories, relevance filter), plus
+migration 0017. Backend only: no frontend change. Workers CI (62/62 test files, 962 tests;
+ledger 4/64) and Frontend CI passed on the exact commit (push to `main`). Deployed manually with
+Wrangler 3.114.17 from a clean, locked worktree pinned to the exact commit. Times are UTC.
+
+**Source and pre-release state** (read-only):
+
+- Commit `e8dd950d758fb75a232d2cd4c643aaec68f52bf3`. PRs merged to `main` since the previous
+  backend release (`6c578c3`), in order:
+
+  | PR | Merge commit | Change |
+  |---|---|---|
+  | #55, #57, #56 | — | Released as release 7 (frontend and docs) |
+  | #59 | `cd876d530af9195f512ace583628f0abb25fecf1` | Docs only: records for releases 6 and 7 |
+  | #58 | `48ae77441544dc4c87d6da687e29748f84746c76` | Docs only: README screenshots |
+  | #60 | `227df9e96bffd90d6ebc22188d8ed5dd0a557886` | Migration 0017 seeds The Next Web, SiliconANGLE and The Decoder; at most 15 new articles per source per run (`held_back`); per-run budget of 40 external and 600 internal subrequests; no article starts after 420 s and no brief event after 600 s; `subrequests` in the run result |
+  | #61 | `d3fc5e72272e8d9edee3b859496367b3086a6ce7` | Match candidates: active events with an article in the 72 h before the new article, narrowed by word overlap to at most 8; no `event_match` request when none passes |
+  | #62 | `e8dd950d758fb75a232d2cd4c643aaec68f52bf3` | Single-source events served at most `medium` and ranked after corroborated ones; `FeedItem.category` from one topic mapping; clearly off-topic items marked `filtered` before Gemini, counted in `relevance_filtered` |
+
+- Before deploy, backend served `3274b92b-1a59-4fc1-90d0-4faf5b818be6` at 100%. The frontend
+  (`b80f0415-bd9b-460b-9601-6df546988405`) was not redeployed: no API field was added or removed.
+- Baseline at 10:55: jobs `5876` to `5879` `completed` (9–11 s, `d1_queries` 46, one TechCrunch
+  warning each); 2,901 `articles_raw`, 0 pending, 104 `gemini_attempts`; 165 of 2,338 active
+  events (7.06%) multi-source, 360 single-source events stored above `medium`. No articles had
+  arrived since 05:06 because both healthy feeds' newest items were from 2026-12-11 23:13.
+- D1 recovery bookmark captured at 2026-12-12T11:24:16Z, before deployment:
+  `00000b9f-00000186-0000513f-10509c1b8151a88bccbc994907268753` (not restored).
+
+**Changes and deployment**:
+
+| Step | Time (UTC) | Before | After |
+|---|---|---|---|
+| Backend deploy | 11:24:19 | `3274b92b-1a59-4fc1-90d0-4faf5b818be6` | `518198d1-0a36-4865-9c73-44806a6e686b` (100%) |
+| Migration 0017 | 11:24:47 | 3 sources | 6 sources: ids 7, 8, 9 (`The Next Web`, `SiliconANGLE`, `The Decoder`), `active = 1`; 3 changes |
+| Frontend deploy | — | `b80f0415-bd9b-460b-9601-6df546988405` | Not redeployed |
+
+Backend first, then 0017, so the per-source cap and the budget were live before the first run saw
+the new feeds' backlogs. File SHA-256 of 0017:
+`90f1282383d0ee498eb62063ff6b28f11e13d28f8e4474af3d262091ce1fd85a`. No `--env`. Rollback
+targets: backend `3274b92b-1a59-4fc1-90d0-4faf5b818be6` (see E); for the sources,
+`UPDATE sources SET active = 0 WHERE name IN ('The Next Web', 'SiliconANGLE', 'The Decoder');`
+(never delete rows).
+
+**Verification after deployment**:
+
+- `GET /api/v1/health` HTTP 200. Through the frontend proxy, `/api/events` and `/api/feed`
+  returned HTTP 200; no single-source event in `/api/events` was above `medium`, the corroborated
+  event was listed first, and feed items carried categories.
+- Job `5880` (11:00) ran on the previous backend. First two runs on the new backend:
+
+  | Job | Run (UTC) | Status | External (budget 40 / limit 50) | D1 + KV (budget 600 / limit 1,000) | Processed | Briefs | `gemini_attempts` |
+  |---|---|---|---|---|---|---|---|
+  | `5881` | 12:00:07–12:01:59 (112 s) | `completed` | 30, stopped at budget | 395 + 24 | 11 | 5 | 24 |
+  | `5882` | 13:00:08–13:02:19 (131 s) | `completed` | 31, stopped at budget | 379 + 21 | 12 | 4 | 26 |
+
+- Job `5881` stored 10 + 15 + 10 articles from the new sources, with 15 SiliconANGLE items held
+  back; job `5882` stored the 15 held-back items and 6 new ones. After `5882`: 56 new-source
+  articles, 36 pending (draining at about 11–12 per run); 2,960 `articles_raw` and 2,960
+  `dedup_hashes`; 0 duplicate groups by `external_id`, hash and `(source_id, url)`;
+  `relevance_filtered` 0 in both runs; no failed runs.
+- Warnings held only TechCrunch: its 12:00:13 probe still answered `Forbidden` (683 consecutive
+  failures); next probe 18:00:17.
+- Multi-source share of active events: 7.06% before, 7.08% after (167 of 2,358); 1 of the 20
+  events created since the deploy is multi-source. Most new-source articles so far are older
+  backlog items; the share needs a few days of new articles to judge.
+- `gemini_attempts` per run were 24 and 26 (previous hourly peak 24): more articles are processed
+  per run while the backlog lasts, bounded by the 40-request budget.
+- No D1 Time Travel restore or rollback was required.
+
 Record each future release here in the same form.
