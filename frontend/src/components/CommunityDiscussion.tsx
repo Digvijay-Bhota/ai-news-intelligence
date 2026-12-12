@@ -195,19 +195,19 @@ export function CommunityDiscussion({ eventHash }: { eventHash: string }) {
     }
   };
 
-  if (loading) return <div>Loading discussion...</div>;
+  if (loading) return <div className="text-slate">Loading discussion...</div>;
 
   return (
-    <div className="mt-8 border-t pt-8">
-            <h2 className="text-xl font-bold mb-4">Community Discussion</h2>
+    <div className="mt-8 border-t border-divider pt-8">
+      <h2 className="text-xl font-bold text-ink mb-4">Community Discussion</h2>
       
       <CommunityPulse eventHash={eventHash} />
       
-      {error && <div className="text-red-500 mb-4 bg-red-100 p-2 rounded" role="alert">{error}</div>}
+      {error && <div className="text-breaking mb-4 bg-breaking-soft border border-breaking-border p-2 rounded" role="alert">{error}</div>}
 
       <div className="mb-6">
         <textarea 
-          className="w-full p-2 border border-gray-300 dark:border-gray-700 rounded-md bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 placeholder-gray-500 dark:placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500"
+          className="w-full p-2 border border-border rounded-md bg-surface text-ink placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent"
           rows={3}
           value={newPost}
           onChange={e => setNewPost(e.target.value)}
@@ -215,7 +215,7 @@ export function CommunityDiscussion({ eventHash }: { eventHash: string }) {
           aria-label="New post"
         />
         <button 
-          className="mt-2 px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
+          className="mt-2 px-4 py-2 bg-accent-solid text-on-solid border border-accent-border rounded hover:bg-accent-solid-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           onClick={handlePost}
         >
           Post
@@ -224,95 +224,95 @@ export function CommunityDiscussion({ eventHash }: { eventHash: string }) {
 
       <div className="space-y-4" role="list">
         {posts.map(post => (
-          <div key={post.id} className="p-4 border rounded" role="listitem">
+          <div key={post.id} className="p-4 border border-border bg-surface rounded" role="listitem">
             <div className="flex justify-between items-start mb-2">
-              <span className="font-semibold">{post.author_display_name}</span>
-              <span className="text-sm text-gray-500">{new Date(post.created_at * 1000).toLocaleString()}</span>
+              <span className="font-semibold text-ink">{post.author_display_name}</span>
+              <span className="text-sm text-slate">{new Date(post.created_at * 1000).toLocaleString()}</span>
             </div>
             
             {editingId === post.id ? (
               <div className="mb-3">
                 <textarea 
-                  className="w-full p-2 border border-gray-300 dark:border-gray-700 rounded-md bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 placeholder-gray-500 dark:placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500"
+                  className="w-full p-2 border border-border rounded-md bg-surface text-ink placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent"
                   value={editBody}
                   onChange={e => setEditBody(e.target.value)}
                   aria-label="Edit post"
                 />
-                <button onClick={() => handleEdit(post.id)} className="mr-2 text-blue-600">Save</button>
-                <button onClick={() => setEditingId(null)} className="text-gray-600">Cancel</button>
+                <button onClick={() => handleEdit(post.id)} className="mr-2 text-accent hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">Save</button>
+                <button onClick={() => setEditingId(null)} className="text-slate hover:text-ink rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">Cancel</button>
               </div>
             ) : (
-              <p className="whitespace-pre-wrap mb-3">{post.body}</p>
+              <p className="whitespace-pre-wrap text-charcoal mb-3">{post.body}</p>
             )}
             
             <div className="flex space-x-4 text-sm">
               <button 
-                className="text-gray-600 hover:text-blue-600"
+                className="text-slate hover:text-accent rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 onClick={() => handleVote(post.id, false)}
                 aria-label="Upvote"
               >
                 👍 {post.upvotes}
               </button>
               <button 
-                className="text-gray-600 hover:text-blue-600"
+                className="text-slate hover:text-accent rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 onClick={() => { setReplyingId(post.id); setReplyBody(''); }}
               >
                 Reply
               </button>
               {post.reply_count > 0 && (
                 <button 
-                  className="text-gray-600 hover:text-blue-600"
+                  className="text-slate hover:text-accent rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   onClick={() => handleToggleReplies(post.id)}
                 >
                   {expandedReplies[post.id] ? 'Hide Replies' : `View Replies (${post.reply_count})`}
                 </button>
               )}
               <button 
-                className="text-blue-600 hover:text-blue-800"
+                className="text-accent hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 onClick={() => { setEditingId(post.id); setEditBody(post.body); }}
               >
                 Edit
               </button>
               <button 
-                className="text-red-600 hover:text-red-800"
+                className="text-breaking hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 onClick={() => handleDelete(post.id)}
               >
                 Delete
               </button>
               <button 
-                className="text-yellow-600 hover:text-yellow-800"
+                className="text-developing hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 onClick={() => handleReport(post.id)}
               >
                 Report
               </button>
             </div>
             
-                        {replyingId === post.id && (
-              <div className="mt-3 ml-4 border-l-2 pl-4">
+            {replyingId === post.id && (
+              <div className="mt-3 ml-4 border-l-2 border-divider pl-4">
                 <textarea 
-                  className="w-full p-2 border border-gray-300 dark:border-gray-700 rounded-md bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 placeholder-gray-500 dark:placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-indigo-500 mb-2"
+                  className="w-full p-2 border border-border rounded-md bg-surface text-ink placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent mb-2"
                   value={replyBody}
                   onChange={e => setReplyBody(e.target.value)}
                   placeholder="Write a reply..."
                   aria-label="New reply"
                 />
-                <button onClick={() => handleReply(post.id)} className="mr-4 text-blue-600">Submit Reply</button>
-                <button onClick={() => setReplyingId(null)} className="text-gray-600">Cancel</button>
+                <button onClick={() => handleReply(post.id)} className="mr-4 text-accent hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">Submit Reply</button>
+                <button onClick={() => setReplyingId(null)} className="text-slate hover:text-ink rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">Cancel</button>
               </div>
             )}
             
             {expandedReplies[post.id] && replies[post.id] && (
-              <div className="mt-4 ml-6 space-y-3 border-l-2 border-gray-200 pl-4" role="list">
+              <div className="mt-4 ml-6 space-y-3 border-l-2 border-divider pl-4" role="list">
                 {replies[post.id].map(reply => (
-                  <div key={reply.id} className="p-2 border rounded bg-gray-50" role="listitem">
+                  <div key={reply.id} className="p-2 border border-border rounded bg-surface-subtle" role="listitem">
                     <div className="flex justify-between items-start mb-1">
-                      <span className="font-semibold text-sm">{reply.author_display_name}</span>
-                      <span className="text-xs text-gray-500">{new Date(reply.created_at * 1000).toLocaleString()}</span>
+                      <span className="font-semibold text-sm text-ink">{reply.author_display_name}</span>
+                      <span className="text-xs text-slate">{new Date(reply.created_at * 1000).toLocaleString()}</span>
                     </div>
-                    <p className="whitespace-pre-wrap text-sm">{reply.body}</p>
+                    <p className="whitespace-pre-wrap text-sm text-charcoal">{reply.body}</p>
                     <div className="flex space-x-4 mt-2 text-xs">
                       <button 
-                        className="text-gray-600 hover:text-blue-600"
+                        className="text-slate hover:text-accent rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                         onClick={() => handleVote(reply.id, false)}
                         aria-label="Upvote"
                       >
@@ -320,7 +320,7 @@ export function CommunityDiscussion({ eventHash }: { eventHash: string }) {
                       </button>
                       {/* Replies cannot have replies (depth 1) so no reply button here */}
                       <button 
-                        className="text-red-600 hover:text-red-800"
+                        className="text-breaking hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                         onClick={async () => {
                           await fetch(`/api/v1/community/posts/${reply.id}`, { method: 'DELETE' });
                           await fetchReplies(post.id);
@@ -336,14 +336,14 @@ export function CommunityDiscussion({ eventHash }: { eventHash: string }) {
             )}
           </div>
         ))}
-        {posts.length === 0 && <p className="text-gray-500">No posts yet. Be the first to discuss this event!</p>}
+        {posts.length === 0 && <p className="text-slate">No posts yet. Be the first to discuss this event!</p>}
         {nextCursor && (
           // Disabled while any list request is pending, so a page is never
           // requested twice or appended to a list a reload is replacing.
           <button
             onClick={() => fetchPosts(nextCursor)}
             disabled={postsPending}
-            className="mt-4 px-4 py-2 bg-gray-200 text-black rounded disabled:opacity-50"
+            className="mt-4 px-4 py-2 bg-surface-subtle text-ink border border-border rounded hover:border-ink disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             Load More
           </button>

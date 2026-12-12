@@ -17,7 +17,7 @@ export default function HomePage() {
           <p className="font-sans text-xs text-slate uppercase tracking-widest font-semibold">Chronological · Multi-Source</p>
         </div>
 
-        <Suspense fallback={<div className="h-10 bg-divider animate-pulse mb-6 rounded" />}>
+        <Suspense fallback={<div className="h-10 bg-skeleton animate-pulse mb-6 rounded" />}>
           <FeedFilters />
         </Suspense>
 
@@ -25,7 +25,7 @@ export default function HomePage() {
 
         <Suspense fallback={
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {[1,2,3].map(i => <div key={i} className="h-48 bg-divider animate-pulse rounded" />)}
+            {[1,2,3].map(i => <div key={i} className="h-48 bg-skeleton animate-pulse rounded" />)}
           </div>
         }>
           <Feed />

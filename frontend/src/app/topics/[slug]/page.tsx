@@ -40,8 +40,8 @@ export default function TopicPage({ params }: { params: Promise<{ slug: string }
   if (loading || !slug) {
     return (
       <div className="space-y-6">
-        <div className="h-10 w-48 bg-gray-200 rounded animate-pulse mb-8"></div>
-        <div className="h-64 bg-gray-100 rounded-lg animate-pulse"></div>
+        <div className="h-10 w-48 bg-skeleton rounded animate-pulse mb-8"></div>
+        <div className="h-64 bg-skeleton border border-divider rounded-lg animate-pulse"></div>
       </div>
     );
   }
@@ -49,9 +49,9 @@ export default function TopicPage({ params }: { params: Promise<{ slug: string }
   if (error || !topicName) {
     return (
       <div className="max-w-3xl mx-auto py-12 text-center">
-        <h1 className="text-2xl font-bold text-gray-900">Topic Not Found</h1>
-        <p className="mt-2 text-gray-600">The topic you&apos;re looking for does not exist.</p>
-        <Link href="/" className="mt-4 inline-block text-indigo-600 hover:text-indigo-800">
+        <h1 className="text-2xl font-bold text-ink">Topic Not Found</h1>
+        <p className="mt-2 text-slate">The topic you&apos;re looking for does not exist.</p>
+        <Link href="/" className="mt-4 inline-block text-accent hover:underline rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
           Return to Feed
         </Link>
       </div>
@@ -61,13 +61,13 @@ export default function TopicPage({ params }: { params: Promise<{ slug: string }
   return (
     <div className="space-y-6">
       <div className="mb-8">
-        <Link href="/" className="text-sm font-medium text-indigo-600 hover:text-indigo-800 mb-4 inline-block">
+        <Link href="/" className="text-sm font-medium text-accent hover:underline mb-4 inline-block rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
           &larr; Back to Feed
         </Link>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h2 className="text-3xl font-bold text-gray-900 tracking-tight">{topicName}</h2>
-            <p className="mt-2 text-lg text-gray-600">
+            <h2 className="text-3xl font-bold text-ink tracking-tight">{topicName}</h2>
+            <p className="mt-2 text-lg text-slate">
               Latest intelligence and updates for {topicName}.
             </p>
           </div>

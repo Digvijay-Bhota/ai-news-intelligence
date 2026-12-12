@@ -1,34 +1,80 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: light dark;
+
   --color-paper: #f9f9f8;
   --color-surface: #ffffff;
+  --color-surface-subtle: #f1f1ee;
   --color-ink: #0f0f0f;
-  --color-charcoal: #2a2a28;
-  --color-slate: #666662;
-  --color-muted: #888884;
-  --color-divider: #e0e0db;
+  --color-charcoal: #262624;
+  --color-slate: #52524e;
+  --color-muted: #666660;
+  --color-border: #8a8a84;
+  --color-divider: #d4d4ce;
+  --color-skeleton: #d6d6d0;
 
   --color-accent: #1155cc;
-  --color-developing: #d97706;
-  --color-breaking: #dc2626;
-  --color-positive: #16a34a;
+  --color-accent-solid: #1155cc;
+  --color-accent-solid-hover: #0d47b3;
+  --color-accent-soft: #eaf1fd;
+  --color-accent-border: #4176dc;
+
+  --color-developing: #9a4d00;
+  --color-developing-soft: #fef3c7;
+  --color-developing-border: #b45309;
+
+  --color-breaking: #b91c1c;
+  --color-breaking-soft: #fee2e2;
+  --color-breaking-border: #dc2626;
+
+  --color-positive: #157137;
+  --color-positive-soft: #dcfce7;
+  --color-positive-border: #16a34a;
+
+  --color-synthesis: #6d28d9;
+  --color-synthesis-soft: #f3e8ff;
+  --color-synthesis-border: #8b5cf6;
+
+  --color-on-solid: #ffffff;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-paper: #0f0f0f;
-    --color-surface: #1a1a1a;
-    --color-ink: #f9f9f8;
-    --color-charcoal: #e5e5e0;
-    --color-slate: #999995;
-    --color-muted: #777773;
-    --color-divider: #2a2a28;
+    --color-paper: #0f0f10;
+    --color-surface: #18181b;
+    --color-surface-subtle: #242429;
+    --color-ink: #f7f7f5;
+    --color-charcoal: #e4e4df;
+    --color-slate: #b0b0aa;
+    --color-muted: #969690;
+    --color-border: #6f6f76;
+    --color-divider: #323238;
+    --color-skeleton: #35353c;
 
-    --color-accent: #60a5fa;
+    --color-accent: #68abff;
+    --color-accent-solid: #2563eb;
+    --color-accent-solid-hover: #1d4ed8;
+    --color-accent-soft: #162744;
+    --color-accent-border: #4e8df5;
+
     --color-developing: #fbbf24;
-    --color-breaking: #f87171;
+    --color-developing-soft: #2c2008;
+    --color-developing-border: #d99018;
+
+    --color-breaking: #fca5a5;
+    --color-breaking-soft: #381518;
+    --color-breaking-border: #ef5350;
+
     --color-positive: #4ade80;
+    --color-positive-soft: #0f2c1a;
+    --color-positive-border: #28b45c;
+
+    --color-synthesis: #c4b5fd;
+    --color-synthesis-soft: #271a45;
+    --color-synthesis-border: #9f85f7;
+
+    --color-on-solid: #ffffff;
   }
 }
 
@@ -38,20 +84,107 @@
 
   --color-paper: var(--color-paper);
   --color-surface: var(--color-surface);
+  --color-surface-subtle: var(--color-surface-subtle);
   --color-ink: var(--color-ink);
   --color-charcoal: var(--color-charcoal);
   --color-slate: var(--color-slate);
   --color-muted: var(--color-muted);
+  --color-border: var(--color-border);
   --color-divider: var(--color-divider);
+  --color-skeleton: var(--color-skeleton);
 
   --color-accent: var(--color-accent);
+  --color-accent-solid: var(--color-accent-solid);
+  --color-accent-solid-hover: var(--color-accent-solid-hover);
+  --color-accent-soft: var(--color-accent-soft);
+  --color-accent-border: var(--color-accent-border);
+
   --color-developing: var(--color-developing);
+  --color-developing-soft: var(--color-developing-soft);
+  --color-developing-border: var(--color-developing-border);
+
   --color-breaking: var(--color-breaking);
+  --color-breaking-soft: var(--color-breaking-soft);
+  --color-breaking-border: var(--color-breaking-border);
+
   --color-positive: var(--color-positive);
+  --color-positive-soft: var(--color-positive-soft);
+  --color-positive-border: var(--color-positive-border);
+
+  --color-synthesis: var(--color-synthesis);
+  --color-synthesis-soft: var(--color-synthesis-soft);
+  --color-synthesis-border: var(--color-synthesis-border);
+
+  --color-on-solid: var(--color-on-solid);
 }
 
-body {
-  background-color: var(--color-paper);
-  color: var(--color-charcoal);
-  font-family: var(--font-sans);
+@layer base {
+  body {
+    background-color: var(--color-paper);
+    color: var(--color-charcoal);
+    font-family: var(--font-sans);
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    background-color: var(--color-surface);
+    color: var(--color-ink);
+    border-color: var(--color-border);
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--color-accent-solid);
+  }
+
+  select option {
+    background-color: var(--color-surface);
+    color: var(--color-ink);
+  }
+
+  code,
+  pre,
+  kbd,
+  samp {
+    background-color: var(--color-surface-subtle);
+    color: var(--color-ink);
+    border: 1px solid var(--color-border);
+    border-radius: 0.25rem;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  }
+
+  code,
+  kbd,
+  samp {
+    padding: 0.125rem 0.375rem;
+    font-size: 0.875em;
+  }
+
+  pre {
+    padding: 0.75rem 1rem;
+    overflow-x: auto;
+  }
+
+  pre code {
+    background-color: transparent;
+    border: 0;
+    padding: 0;
+    font-size: inherit;
+  }
+
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+.source-favicon {
+  mix-blend-mode: multiply;
+}
+
+@media (prefers-color-scheme: dark) {
+  .source-favicon {
+    mix-blend-mode: normal;
+  }
 }

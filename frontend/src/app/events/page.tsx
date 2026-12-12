@@ -9,9 +9,9 @@ import { RadarIcon } from '../../components/icons';
 
 function EmptyState({ title, message }: { title: string; message: string }) {
   return (
-    <div className="bg-white dark:bg-gray-900 p-12 rounded-xl shadow-sm border border-gray-200 dark:border-gray-800 text-center">
-      <h3 className="text-xl font-semibold text-gray-900 mb-2 dark:text-gray-100">{title}</h3>
-      <p className="text-gray-600 dark:text-gray-400">{message}</p>
+    <div className="bg-surface p-12 rounded-xl shadow-sm border border-border text-center">
+      <h3 className="text-xl font-semibold text-ink mb-2">{title}</h3>
+      <p className="text-slate">{message}</p>
     </div>
   );
 }
@@ -150,46 +150,46 @@ function EventsDashboardInner() {
           <div>
             <div className="flex items-center gap-2 mb-1">
               <span className="flex h-2 w-2 relative">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-indigo-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-indigo-600 dark:bg-indigo-400"></span>
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-accent opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-accent"></span>
               </span>
-              <span className="text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-400 font-mono flex items-center gap-1.5">
+              <span className="text-xs font-bold uppercase tracking-wider text-accent font-mono flex items-center gap-1.5">
                 <RadarIcon className="w-3.5 h-3.5" />
                 Event Intelligence Engine
               </span>
-              <span className="text-xs text-gray-500 dark:text-gray-400 font-mono">
+              <span className="text-xs text-slate font-mono">
                 Real-Time Synthesis
               </span>
             </div>
-            <h1 className="text-3xl sm:text-4xl font-black text-gray-900 dark:text-gray-50 tracking-tight">
+            <h1 className="text-3xl sm:text-4xl font-black text-ink tracking-tight">
               Top Global Events
             </h1>
-            <p className="text-base sm:text-lg text-gray-600 dark:text-gray-400 max-w-3xl mt-1">
+            <p className="text-base sm:text-lg text-slate max-w-3xl mt-1">
               Automated multi-source story clusters ranked by coverage velocity, freshness, and severity.
             </p>
           </div>
 
           {/* HUD Telemetry Strip */}
           {summary && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono bg-white dark:bg-gray-900 p-3.5 rounded-xl border border-gray-200 dark:border-gray-800 shadow-sm self-start sm:self-auto">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono bg-surface p-3.5 rounded-xl border border-border shadow-sm self-start sm:self-auto">
               <div className="px-2">
-                <div className="text-gray-400 dark:text-gray-500 uppercase tracking-wide text-[10px]">Total Events</div>
-                <div className="text-lg font-bold text-gray-900 dark:text-gray-100">{summary.total}</div>
+                <div className="text-muted uppercase tracking-wide text-[10px]">Total Events</div>
+                <div className="text-lg font-bold text-ink">{summary.total}</div>
               </div>
-              <div className="px-2 border-l border-gray-100 dark:border-gray-800">
-                <div className="text-emerald-500 uppercase tracking-wide text-[10px]">Developing</div>
-                <div className="text-lg font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+              <div className="px-2 border-l border-divider">
+                <div className="text-positive uppercase tracking-wide text-[10px]">Developing</div>
+                <div className="text-lg font-bold text-positive flex items-center gap-1">
+                  <span className="h-1.5 w-1.5 rounded-full bg-positive animate-pulse"></span>
                   {summary.developing}
                 </div>
               </div>
-              <div className="px-2 border-l border-gray-100 dark:border-gray-800">
-                <div className="text-indigo-500 uppercase tracking-wide text-[10px]">Active</div>
-                <div className="text-lg font-bold text-indigo-600 dark:text-indigo-400">{summary.active}</div>
+              <div className="px-2 border-l border-divider">
+                <div className="text-accent uppercase tracking-wide text-[10px]">Active</div>
+                <div className="text-lg font-bold text-accent">{summary.active}</div>
               </div>
-              <div className="px-2 border-l border-gray-100 dark:border-gray-800">
-                <div className="text-gray-400 uppercase tracking-wide text-[10px]">Concluded</div>
-                <div className="text-lg font-bold text-gray-500 dark:text-gray-400">{summary.stale}</div>
+              <div className="px-2 border-l border-divider">
+                <div className="text-muted uppercase tracking-wide text-[10px]">Concluded</div>
+                <div className="text-lg font-bold text-slate">{summary.stale}</div>
               </div>
             </div>
           )}
@@ -197,14 +197,14 @@ function EventsDashboardInner() {
       </header>
 
       {/* Interactive Intelligence Filter Bar */}
-      <div className="mb-8 p-4 bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 shadow-sm flex flex-wrap gap-4 items-end">
+      <div className="mb-8 p-4 bg-surface rounded-xl border border-border shadow-sm flex flex-wrap gap-4 items-end">
         <div>
-          <label htmlFor="freshness-select" className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Freshness</label>
+          <label htmlFor="freshness-select" className="block text-xs font-medium text-charcoal mb-1">Freshness</label>
           <select
             id="freshness-select"
             value={currentFreshness}
             onChange={(e) => setFilter('freshness', e.target.value)}
-            className="block w-full sm:w-36 rounded-md border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm dark:text-gray-100 py-1.5 px-2.5"
+            className="block w-full sm:w-36 rounded-md border border-border bg-surface text-ink shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent text-sm py-1.5 px-2.5"
           >
             <option value="">All Statuses</option>
             <option value="developing">Developing</option>
@@ -214,12 +214,12 @@ function EventsDashboardInner() {
         </div>
 
         <div>
-          <label htmlFor="severity-select" className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Severity</label>
+          <label htmlFor="severity-select" className="block text-xs font-medium text-charcoal mb-1">Severity</label>
           <select
             id="severity-select"
             value={currentSeverity}
             onChange={(e) => setFilter('severity', e.target.value)}
-            className="block w-full sm:w-36 rounded-md border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm dark:text-gray-100 py-1.5 px-2.5"
+            className="block w-full sm:w-36 rounded-md border border-border bg-surface text-ink shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent text-sm py-1.5 px-2.5"
           >
             <option value="">All Severities</option>
             <option value="critical">Critical</option>
@@ -232,7 +232,7 @@ function EventsDashboardInner() {
         </div>
 
         <div>
-          <label htmlFor="min-articles-input" className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Min Articles</label>
+          <label htmlFor="min-articles-input" className="block text-xs font-medium text-charcoal mb-1">Min Articles</label>
           <input
             id="min-articles-input"
             type="number"
@@ -240,17 +240,17 @@ function EventsDashboardInner() {
             value={currentMinArticles}
             onChange={(e) => setFilter('min_articles', e.target.value)}
             placeholder="0"
-            className="block w-full sm:w-28 rounded-md border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm dark:text-gray-100 py-1.5 px-2.5"
+            className="block w-full sm:w-28 rounded-md border border-border bg-surface text-ink placeholder:text-muted shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent text-sm py-1.5 px-2.5"
           />
         </div>
 
         <div>
-          <label htmlFor="sort-select" className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">Ranking</label>
+          <label htmlFor="sort-select" className="block text-xs font-medium text-charcoal mb-1">Ranking</label>
           <select
             id="sort-select"
             value={currentSort}
             onChange={(e) => setFilter('sort', e.target.value)}
-            className="block w-full sm:w-36 rounded-md border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 text-sm dark:text-gray-100 py-1.5 px-2.5"
+            className="block w-full sm:w-36 rounded-md border border-border bg-surface text-ink shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent text-sm py-1.5 px-2.5"
           >
             <option value="priority">Priority Score</option>
             <option value="recent">Latest Report</option>
@@ -262,16 +262,16 @@ function EventsDashboardInner() {
         {userPrefs && (userPrefs.preferred_topics.length > 0 || userPrefs.preferred_sources.length > 0) && (
           <button
             onClick={() => setFilterMatchedOnly(!filterMatchedOnly)}
-            className={`px-3 py-1.5 rounded-md text-xs font-medium border transition-colors flex items-center gap-1.5 ${
+            className={`px-3 py-1.5 rounded-md text-xs font-medium border transition-colors flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
               filterMatchedOnly
-                ? 'bg-purple-100 border-purple-300 text-purple-800 dark:bg-purple-900/40 dark:border-purple-700 dark:text-purple-300'
-                : 'border-gray-300 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800'
+                ? 'bg-synthesis-soft border-synthesis-border text-synthesis'
+                : 'border-border bg-surface text-charcoal hover:bg-surface-subtle'
             }`}
           >
             <span>🎯</span>
             <span>Matched My Interests</span>
             {matchedCount > 0 && (
-              <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] bg-purple-200 dark:bg-purple-800 text-purple-900 dark:text-purple-200">
+              <span className="ml-1 px-1.5 py-0.2 rounded-full text-[10px] bg-surface border border-synthesis-border text-synthesis">
                 {matchedCount}
               </span>
             )}
@@ -282,7 +282,7 @@ function EventsDashboardInner() {
           <div className="ml-auto">
             <button
               onClick={clearFilters}
-              className="px-3 py-1.5 border border-gray-300 dark:border-gray-700 rounded-md text-xs font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors"
+              className="px-3 py-1.5 border border-border bg-surface rounded-md text-xs font-medium text-charcoal hover:bg-surface-subtle transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               Reset Filters
             </button>
@@ -293,14 +293,14 @@ function EventsDashboardInner() {
       {/* Events Stream */}
       {loading ? (
         <div className="space-y-4">
-          <div className="h-44 bg-gray-100 dark:bg-gray-800/60 rounded-xl animate-pulse" />
-          <div className="h-44 bg-gray-100 dark:bg-gray-800/60 rounded-xl animate-pulse" />
-          <div className="h-44 bg-gray-100 dark:bg-gray-800/60 rounded-xl animate-pulse" />
+          <div className="h-44 bg-skeleton border border-divider rounded-xl animate-pulse" />
+          <div className="h-44 bg-skeleton border border-divider rounded-xl animate-pulse" />
+          <div className="h-44 bg-skeleton border border-divider rounded-xl animate-pulse" />
         </div>
       ) : error ? (
-        <div className="p-12 text-center bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800">
-          <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">Failed to load events</h2>
-          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Could not retrieve active events at this time.</p>
+        <div role="alert" className="p-12 text-center bg-breaking-soft rounded-xl border border-breaking-border">
+          <h2 className="text-xl font-bold text-ink">Failed to load events</h2>
+          <p className="mt-1 text-sm text-charcoal">Could not retrieve active events at this time.</p>
         </div>
       ) : displayedEvents.length === 0 ? (
         <EmptyState
@@ -327,8 +327,8 @@ export default function EventsDashboard() {
     <Suspense fallback={
       <div className="space-y-6 max-w-6xl mx-auto px-4 py-8">
         <div className="mb-8">
-          <h1 className="text-3xl font-extrabold text-gray-900 dark:text-gray-50 tracking-tight mb-2">Top Global Events</h1>
-          <p className="text-lg text-gray-600 dark:text-gray-400">Loading active global events...</p>
+          <h1 className="text-3xl font-extrabold text-ink tracking-tight mb-2">Top Global Events</h1>
+          <p className="text-lg text-slate">Loading active global events...</p>
         </div>
       </div>
     }>
