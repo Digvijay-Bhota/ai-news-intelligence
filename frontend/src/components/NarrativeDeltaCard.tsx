@@ -17,13 +17,13 @@ interface NarrativeDeltaCardProps {
 
 function ChangeTypeBadge({ type }: { type: string }) {
   const norm = type.toLowerCase();
-  let classes = 'bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300 border-blue-200 dark:border-blue-500/20';
+  let classes = 'bg-accent-soft text-accent border-accent-border';
   if (norm === 'contradicted' || norm === 'retracted') {
-    classes = 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300 border-rose-200 dark:border-rose-500/20';
+    classes = 'bg-breaking-soft text-breaking border-breaking-border';
   } else if (norm === 'expanded') {
-    classes = 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/20';
+    classes = 'bg-positive-soft text-positive border-positive-border';
   } else if (norm === 'uncertain') {
-    classes = 'bg-purple-50 text-purple-700 dark:bg-purple-500/10 dark:text-purple-300 border-purple-200 dark:border-purple-500/20';
+    classes = 'bg-synthesis-soft text-synthesis border-synthesis-border';
   }
   return (
     <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${classes}`}>
@@ -49,18 +49,18 @@ export function NarrativeDeltaCard({
       return (
         <section
           aria-label="Narrative Evolution — Baseline"
-          className="mb-8 p-6 bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 shadow-sm"
+          className="mb-8 p-6 bg-surface rounded-xl border border-border shadow-sm"
         >
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-blue-400" aria-hidden="true" />
-              <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100">Narrative Evolution</h2>
+              <span className="w-2 h-2 rounded-full bg-accent" aria-hidden="true" />
+              <h2 className="text-lg font-bold text-ink">Narrative Evolution</h2>
             </div>
-            <span className="text-[10px] px-2 py-0.5 rounded-full font-mono font-semibold bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400 border border-gray-200 dark:border-gray-700 uppercase">
+            <span className="text-[10px] px-2 py-0.5 rounded-full font-mono font-semibold bg-surface-subtle text-slate border border-border uppercase">
               Baseline Brief (v1)
             </span>
           </div>
-          <p className="text-sm text-gray-600 dark:text-gray-400 leading-relaxed">
+          <p className="text-sm text-slate leading-relaxed">
             This event is currently at its initial intelligence baseline (Version 1). Semantic narrative evolution tracking (newly confirmed facts, shifted claims, and retractions) will automatically activate when incoming reporting triggers Version 2.
           </p>
         </section>
@@ -76,34 +76,34 @@ export function NarrativeDeltaCard({
   return (
     <section
       aria-label="Narrative Evolution"
-      className="mb-8 p-6 bg-white dark:bg-gray-900 rounded-xl border border-indigo-200 dark:border-indigo-500/30 shadow-sm"
+      className="mb-8 p-6 bg-surface rounded-xl border border-accent-border shadow-sm"
     >
       {/* ── Header ── */}
       <div className="flex items-start justify-between gap-3 mb-4">
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <span className="w-2 h-2 rounded-full bg-indigo-600 dark:bg-indigo-400" aria-hidden="true" />
-            <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100">
+            <span className="w-2 h-2 rounded-full bg-accent" aria-hidden="true" />
+            <h2 className="text-lg font-bold text-ink">
               Narrative Evolution — What Shifted
             </h2>
           </div>
-          <p className="text-xs text-gray-500 dark:text-gray-400 font-mono">
+          <p className="text-xs text-slate font-mono">
             Semantic diff tracking story development from Version {prevV} to Version {currV}
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-md bg-indigo-50 text-indigo-700 dark:bg-indigo-500/10 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-500/20">
+          <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-md bg-accent-soft text-accent border border-accent-border">
             v{prevV} → v{currV}
           </span>
         </div>
       </div>
 
       {/* ── Summary ── */}
-      <div className="mb-6 p-4 rounded-lg bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-100 dark:border-indigo-900/30">
-        <h3 className="text-xs font-bold text-indigo-900 dark:text-indigo-300 uppercase tracking-wider mb-1.5">
+      <div className="mb-6 p-4 rounded-lg bg-accent-soft border border-accent-border">
+        <h3 className="text-xs font-bold text-accent uppercase tracking-wider mb-1.5">
           Story Evolution Summary
         </h3>
-        <p className="text-sm text-gray-800 dark:text-gray-200 leading-relaxed font-medium">
+        <p className="text-sm text-ink leading-relaxed font-medium">
           {narrative_delta.summary}
         </p>
       </div>
@@ -111,13 +111,13 @@ export function NarrativeDeltaCard({
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
         {/* ── Newly Confirmed Facts ── */}
         {narrative_delta.newly_confirmed.length > 0 && (
-          <div className="p-4 rounded-lg bg-emerald-50/40 dark:bg-emerald-950/10 border border-emerald-200/60 dark:border-emerald-900/20">
-            <h3 className="text-xs font-bold text-emerald-800 dark:text-emerald-300 uppercase tracking-wider mb-3 flex items-center gap-1.5">
-              <span className="text-emerald-500">✓</span> Newly Confirmed Facts ({narrative_delta.newly_confirmed.length})
+          <div className="p-4 rounded-lg bg-positive-soft border border-positive-border">
+            <h3 className="text-xs font-bold text-positive uppercase tracking-wider mb-3 flex items-center gap-1.5">
+              <span className="text-positive">✓</span> Newly Confirmed Facts ({narrative_delta.newly_confirmed.length})
             </h3>
             <ul className="space-y-3">
               {narrative_delta.newly_confirmed.map((fact, i) => (
-                <li key={i} className="text-xs text-gray-800 dark:text-gray-200">
+                <li key={i} className="text-xs text-ink">
                   <p className="leading-relaxed font-medium">{fact.statement}</p>
                   {fact.source_references && fact.source_references.length > 0 && (
                     <div className="mt-1 flex flex-wrap gap-1.5">
@@ -129,12 +129,12 @@ export function NarrativeDeltaCard({
                             href={a.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center text-[10px] font-mono text-emerald-700 dark:text-emerald-400 hover:underline bg-emerald-100/60 dark:bg-emerald-900/30 px-1.5 py-0.5 rounded"
+                            className="inline-flex items-center text-[10px] font-mono text-positive hover:underline bg-surface border border-positive-border px-1.5 py-0.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           >
                             Evidence: {a.source}
                           </a>
                         ) : (
-                          <span key={id} className="text-[10px] font-mono text-gray-500">
+                          <span key={id} className="text-[10px] font-mono text-slate">
                             Article #{id}
                           </span>
                         );
@@ -149,21 +149,21 @@ export function NarrativeDeltaCard({
 
         {/* ── What Shifted / Changed Claims ── */}
         {narrative_delta.changed_claims.length > 0 && (
-          <div className="p-4 rounded-lg bg-amber-50/40 dark:bg-amber-950/10 border border-amber-200/60 dark:border-amber-900/20">
-            <h3 className="text-xs font-bold text-amber-800 dark:text-amber-300 uppercase tracking-wider mb-3 flex items-center gap-1.5">
-              <span className="text-amber-500">⇄</span> What Shifted / Evolved ({narrative_delta.changed_claims.length})
+          <div className="p-4 rounded-lg bg-developing-soft border border-developing-border">
+            <h3 className="text-xs font-bold text-developing uppercase tracking-wider mb-3 flex items-center gap-1.5">
+              <span className="text-developing">⇄</span> What Shifted / Evolved ({narrative_delta.changed_claims.length})
             </h3>
             <ul className="space-y-3">
               {narrative_delta.changed_claims.map((claim, i) => (
-                <li key={i} className="text-xs text-gray-800 dark:text-gray-200 space-y-1.5">
+                <li key={i} className="text-xs text-ink space-y-1.5">
                   <div className="flex items-center gap-2">
                     <ChangeTypeBadge type={claim.change_type} />
                   </div>
-                  <div className="pl-2 border-l-2 border-amber-300 dark:border-amber-600/40 space-y-1">
-                    <p className="text-gray-500 dark:text-gray-400 text-[11px] line-through">
+                  <div className="pl-2 border-l-2 border-developing-border space-y-1">
+                    <p className="text-slate text-[11px] line-through">
                       Previously: {claim.previous_statement}
                     </p>
-                    <p className="font-semibold text-gray-900 dark:text-gray-100">
+                    <p className="font-semibold text-ink">
                       Now: {claim.current_statement}
                     </p>
                   </div>
@@ -176,14 +176,14 @@ export function NarrativeDeltaCard({
 
       {/* ── Removed or No Longer Supported ── */}
       {narrative_delta.removed_or_no_longer_supported.length > 0 && (
-        <div className="mb-6 p-4 rounded-lg bg-gray-50 dark:bg-gray-800/40 border border-gray-200 dark:border-gray-700">
-          <h3 className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">
+        <div className="mb-6 p-4 rounded-lg bg-surface-subtle border border-border">
+          <h3 className="text-xs font-bold text-slate uppercase tracking-wider mb-2">
             Prior Claims No Longer Supported
           </h3>
           <ul className="space-y-1.5">
             {narrative_delta.removed_or_no_longer_supported.map((item, i) => (
-              <li key={i} className="text-xs text-gray-600 dark:text-gray-300 flex items-start gap-2">
-                <span className="text-rose-400 font-mono shrink-0">✕</span>
+              <li key={i} className="text-xs text-charcoal flex items-start gap-2">
+                <span className="text-breaking font-mono shrink-0">✕</span>
                 <span>{item.statement}</span>
               </li>
             ))}
@@ -194,14 +194,14 @@ export function NarrativeDeltaCard({
       {/* ── Unchanged Core Facts ── */}
       {narrative_delta.unchanged_core.length > 0 && (
         <div className="mb-6">
-          <h3 className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2.5">
+          <h3 className="text-xs font-bold text-slate uppercase tracking-wider mb-2.5">
             Unchanged Story Core (Consistent Across Versions)
           </h3>
           <div className="flex flex-wrap gap-2">
             {narrative_delta.unchanged_core.map((core, i) => (
               <div
                 key={i}
-                className="px-3 py-1.5 rounded-lg bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-xs text-gray-700 dark:text-gray-300"
+                className="px-3 py-1.5 rounded-lg bg-surface-subtle border border-border text-xs text-charcoal"
               >
                 {core}
               </div>
@@ -213,13 +213,13 @@ export function NarrativeDeltaCard({
       {/* ── Open Questions ── */}
       {narrative_delta.open_questions.length > 0 && (
         <div>
-          <h3 className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">
+          <h3 className="text-xs font-bold text-slate uppercase tracking-wider mb-2">
             Open Questions in Latest Reporting
           </h3>
           <ul className="space-y-1.5">
             {narrative_delta.open_questions.map((q, i) => (
-              <li key={i} className="text-xs text-gray-600 dark:text-gray-300 flex items-start gap-2">
-                <span className="text-indigo-400 font-mono shrink-0">?</span>
+              <li key={i} className="text-xs text-charcoal flex items-start gap-2">
+                <span className="text-accent font-mono shrink-0">?</span>
                 <span>{q}</span>
               </li>
             ))}

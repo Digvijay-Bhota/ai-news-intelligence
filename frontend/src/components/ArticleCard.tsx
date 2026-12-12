@@ -35,7 +35,7 @@ export function ArticleCard({ article }: { article: Article }) {
   };
 
   return (
-    <article className="group flex flex-col border border-divider bg-surface hover:border-slate transition-colors h-full">
+    <article className="group flex flex-col border border-border bg-surface hover:border-ink transition-colors h-full">
       <div className="p-5 flex-1 flex flex-col">
         {/* Source + timestamp */}
         <div className="flex justify-between items-start mb-3">
@@ -58,7 +58,7 @@ export function ArticleCard({ article }: { article: Article }) {
         </h2>
 
         {article.summary && (
-          <p className="font-sans text-sm text-charcoal/70 leading-relaxed mb-3 line-clamp-2">
+          <p className="font-sans text-sm text-slate leading-relaxed mb-3 line-clamp-2">
             {article.summary}
           </p>
         )}
@@ -70,7 +70,7 @@ export function ArticleCard({ article }: { article: Article }) {
               <Link
                 key={idx}
                 href={`/events/${ev.hash}`}
-                className="font-sans text-[10px] font-bold uppercase tracking-widest text-accent border border-accent/30 px-1.5 py-0.5 hover:bg-accent/5 transition-colors"
+                className="font-sans text-[10px] font-bold uppercase tracking-widest text-accent bg-accent-soft border border-accent-border px-1.5 py-0.5 hover:opacity-90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
               >
                 {ev.title.length > 28 ? ev.title.slice(0, 28) + '…' : ev.title}
               </Link>

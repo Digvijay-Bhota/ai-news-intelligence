@@ -40,7 +40,7 @@ export function StoryVisual({ seed, label, src, alt = '', priority = false, clas
 
   if (showImage) {
     return (
-      <div className={`relative overflow-hidden bg-divider ${className}`}>
+      <div className={`relative overflow-hidden bg-skeleton ${className}`}>
         {/* eslint-disable-next-line @next/next/no-img-element -- arbitrary external URLs; next/image is not configured for them */}
         <img
           src={src}

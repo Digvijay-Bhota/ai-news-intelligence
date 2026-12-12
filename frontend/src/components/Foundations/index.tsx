@@ -51,7 +51,7 @@ export function Metadata({ children, className = '' }: { children: React.ReactNo
 
 export function Surface({ children, className = '' }: { children: React.ReactNode, className?: string }) {
   return (
-    <div className={`bg-surface p-4 sm:p-6 border border-divider ${className}`}>
+    <div className={`bg-surface p-4 sm:p-6 border border-border ${className}`}>
       {children}
     </div>
   );
