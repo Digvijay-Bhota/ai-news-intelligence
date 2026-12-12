@@ -15,6 +15,22 @@ the claims that changed as the story developed, a side-by-side view of what each
 and a community discussion. Readers can follow topics and events, save or hide stories, and see
 what is new since their last visit.
 
+## Screenshots
+
+Captured from the live site on 2026-12-12.
+
+| Daily AI Briefing (light, desktop) | Event Intelligence (dark, desktop) |
+|---|---|
+| ![Daily AI Briefing home page in the light theme at 1280 px](docs/screenshots/home-light-desktop.png) | ![Event Intelligence page in the dark theme at 1280 px](docs/screenshots/intelligence-dark-desktop.png) |
+
+| Event page (light, desktop) | Event Intelligence (light, desktop) |
+|---|---|
+| ![Event page in the light theme at 1280 px](docs/screenshots/event-light-desktop.png) | ![Event Intelligence page in the light theme at 1280 px](docs/screenshots/intelligence-light-desktop.png) |
+
+| Home (dark, mobile) | Event page (dark, mobile) | Event Intelligence (light, mobile) | Event Intelligence (dark, mobile) |
+|---|---|---|---|
+| ![Home page in the dark theme at 390 px](docs/screenshots/home-dark-mobile.png) | ![Event page in the dark theme at 390 px](docs/screenshots/event-dark-mobile.png) | ![Event Intelligence page in the light theme at 390 px](docs/screenshots/intelligence-light-mobile.png) | ![Event Intelligence page in the dark theme at 390 px](docs/screenshots/intelligence-dark-mobile.png) |
+
 ## How it works
 
 ```mermaid
