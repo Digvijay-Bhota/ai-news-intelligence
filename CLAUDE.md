@@ -31,7 +31,9 @@ Cloudflare-based AI news product. Architecture: `README.md`. Production releases
   for release actions.
 - Production D1 is on the free tier (5M rows read per day). The limit was exceeded on
   2026-10-14, and D1-backed endpoints returned HTTP 500 until the daily reset.
-- `/api/v1/health` does not query D1, so it cannot confirm that data or ingestion work.
+- `/api/v1/health` makes two small D1 reads and returns HTTP 503 `degraded` when no pipeline run
+  completed in 3 hours, every source's breaker is open, or D1 cannot be read. It does not prove the
+  next cron will succeed.
 - Keep production checks small and targeted; avoid repeated event-listing requests.
 
 ## Working efficiently

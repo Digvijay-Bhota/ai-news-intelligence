@@ -39,7 +39,9 @@ describe('Integration', () => {
     // Health check
     const healthReq = await signedRequest('http://localhost/api/v1/health', 'GET');
     const healthRes = await route(healthReq, env);
-    expect(healthRes.status).toBe(200);
+    // The mock database has no completed pipeline run, so health reports degraded.
+    expect(healthRes.status).toBe(503);
+    expect(((await healthRes.json()) as ApiResponse<any>).data.status).toBe('degraded');
 
     // Get feed
     const feedReq = await signedRequest('http://localhost/api/v1/feed', 'GET');
