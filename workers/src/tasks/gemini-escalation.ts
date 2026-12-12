@@ -32,6 +32,7 @@ import {
   isGeminiDeferredError,
   runGeminiTask,
 } from './model-router';
+import { externalRemaining } from './run-budget';
 
 export const ESCALATION_MODEL: AllowedModel = 'gemini-3.6-flash';
 
@@ -193,6 +194,10 @@ async function runWithEscalation<T>(
 
     const attempts = getGeminiAttempts(error);
     if (!isEscalationEligibleFailure(attempts, liteRoute)) throw error;
+
+    // The escalation is one more request: skip it (before reserving any daily
+    // budget) when the scheduled run has no external subrequest left for it.
+    if (externalRemaining() < 1) throw error;
 
     const reserved = await reserveEscalationBudget(env, ESCALATION_MODEL, limit, deps?.nowMs ? deps.nowMs() : Date.now());
     if (!reserved) throw error;

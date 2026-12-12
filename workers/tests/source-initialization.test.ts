@@ -14,6 +14,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { env as workerEnv } from 'cloudflare:test-internal';
 import schemaSql from '../../d1/schema.sql?raw';
 import backfillSql from '../../d1/migrations/0012_seed_source_feed_urls.sql?raw';
+import additionalSourcesSql from '../../d1/migrations/0017_seed_additional_sources.sql?raw';
 import { fetchAndIngest } from '../src/tasks/fetcher';
 import { createMockEnv } from './setup';
 import type { Source } from '../src/types';
@@ -24,6 +25,10 @@ const EXPECTED_FEEDS: Record<string, string | null> = {
   'TechCrunch': 'https://techcrunch.com/feed/',
   'The Verge': 'https://www.theverge.com/rss/index.xml',
   'Ars Technica': null, // unverified; intentionally left unset
+  // Migration 0017
+  'The Next Web': 'https://thenextweb.com/feed',
+  'SiliconANGLE': 'https://siliconangle.com/feed/',
+  'The Decoder': 'https://the-decoder.com/feed/',
 };
 
 function splitSql(sql: string): string[] {
@@ -77,7 +82,7 @@ describe('Starter source initialization (local D1)', () => {
     await run(backfillSql);
     const second = await sources();
 
-    expect(second).toHaveLength(3);
+    expect(second).toHaveLength(6);
     expect(withoutTimestamps(second)).toEqual(withoutTimestamps(first));
   });
 
@@ -113,6 +118,34 @@ describe('Starter source initialization (local D1)', () => {
     const byName = Object.fromEntries((await sources()).map((r) => [r.name, r.feed_url]));
     expect(byName['TechCrunch']).toBe('https://feeds.example.test/custom-techcrunch.xml');
     expect(byName['The Verge']).toBe(EXPECTED_FEEDS['The Verge']);
+  });
+
+  it('migration 0017 adds the three sources to a pre-0017 database, active, and is safe to re-run', async () => {
+    await run(schemaSql);
+    // The production state before 0017: only the three starter sources exist.
+    const added = ['The Next Web', 'SiliconANGLE', 'The Decoder'];
+    await DB.prepare(`DELETE FROM sources WHERE name IN (?1, ?2, ?3)`).bind(...added).run();
+    const before = await sources();
+    expect(before.map((r) => r.name).sort()).toEqual(['Ars Technica', 'TechCrunch', 'The Verge']);
+
+    await run(additionalSourcesSql);
+    const after = await sources();
+    expect(after).toHaveLength(6);
+    // Existing rows are untouched.
+    expect(withoutTimestamps(after.filter((r) => !added.includes(r.name)))).toEqual(withoutTimestamps(before));
+    for (const name of added) {
+      const row = after.find((r) => r.name === name)!;
+      expect(row.feed_url).toBe(EXPECTED_FEEDS[name]);
+      expect(new URL(row.feed_url!).protocol).toBe('https:');
+      expect(row).toMatchObject({ source_type: 'rss', active: 1, reliability_score: 0.5, fetch_interval_minutes: 60 });
+    }
+
+    // Re-running changes nothing, and a source switched off (the rollback) stays off.
+    await DB.prepare(`UPDATE sources SET active = 0 WHERE name = 'The Decoder'`).run();
+    const switchedOff = await sources();
+    await run(additionalSourcesSql);
+    await run(additionalSourcesSql);
+    expect(withoutTimestamps(await sources())).toEqual(withoutTimestamps(switchedOff));
   });
 
   it('seeded sources are ingestible: fetcher uses the seeded URL and skips the unset one', async () => {

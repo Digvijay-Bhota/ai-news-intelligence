@@ -11,11 +11,58 @@ import { computeArticleFingerprint, EventBriefLeaseHeldError, generateAndSaveEve
 import { generateAndSaveNarrativeDelta } from './narrative-delta-generator';
 import { generateAndSaveClaimComparisons } from './claim-comparison-generator';
 import { generateCommunitySignalsForEvent } from './community-signal-generator';
-import { GeminiDeferredError } from './model-router';
+import { GeminiDeferredError, MAX_ATTEMPTS_PER_TASK } from './model-router';
 import { createD1QueryCounter, runWithD1QueryCounter, type D1QueryCounter } from '../db/query-counter';
+import {
+  countedKv,
+  createRunBudget,
+  EXTERNAL_SUBREQUEST_LIMIT,
+  externalRemaining,
+  INTERNAL_SUBREQUEST_BUDGET,
+  INTERNAL_SUBREQUEST_LIMIT,
+  runWithRunBudget,
+  type RunBudget,
+} from './run-budget';
 
 const MAX_SOURCES = 10;
 const MAX_ARTICLES = 20;
+/**
+ * External subrequests one article may need at worst: enrichment plus event
+ * matching for up to two events, each task at most MAX_ATTEMPTS_PER_TASK
+ * requests. (An article naming more events is rare; its extra matches are
+ * still bounded by the per-task check in the model router.)
+ */
+export const ARTICLE_SUBREQUEST_RESERVE = 3 * MAX_ATTEMPTS_PER_TASK;
+/**
+ * External subrequests kept free for the brief stage when processing articles:
+ * one event's brief, narrative delta and claim comparison at their worst case
+ * (MAX_ATTEMPTS_PER_TASK each plus one escalation). Typical events need far
+ * fewer, so this usually leaves room for several.
+ */
+export const BRIEF_STAGE_SUBREQUEST_RESERVE = 3 * (MAX_ATTEMPTS_PER_TASK + 1);
+/**
+ * Internal subrequests (D1 statements plus KV operations) kept for one more
+ * article: processing one article measured about 20 statements locally
+ * (enrichment, two topics, one event); this allows for more topics and events.
+ */
+export const ARTICLE_INTERNAL_RESERVE = 40;
+/**
+ * Internal subrequests kept for the brief stage: a run that checks five events
+ * and generates five briefs measured under 150 locally.
+ */
+export const BRIEF_STAGE_INTERNAL_RESERVE = 200;
+/**
+ * Wall time: a Cron Trigger invocation may run for at most 15 minutes. The
+ * 7-day peak before this guard was 667 s (6 articles and 5 briefs), and a
+ * Gemini request has no timeout of its own, so no new article starts after
+ * 7 minutes and no new brief-stage event after 10, leaving each started unit
+ * of work at least 5 minutes to finish.
+ */
+export const ARTICLE_START_DEADLINE_SECONDS = 420;
+export const BRIEF_START_DEADLINE_SECONDS = 600;
+
+export type ArticleStopReason = 'external' | 'internal' | 'wall_time';
+
 // A scheduled run is capped at 15 minutes; a pipeline-run job still running
 // after that never recorded its outcome.
 const STALE_PIPELINE_JOB_SECONDS = 900;
@@ -27,6 +74,8 @@ export interface SourceRunSummary {
   outcome: 'healthy' | 'down' | 'unconfigured';
   parsed: number | null;
   inserted: number | null;
+  /** New items left for a later run by the per-source cap (see fetcher.ts). */
+  held_back: number | null;
   newest_published_at: number | null;
   error: string | null;
 }
@@ -93,6 +142,29 @@ export interface PipelineRunSummary {
    * unavailable.
    */
   d1_queries: number | null;
+  /**
+   * Subrequests this run made, against the Workers Free per-invocation limits
+   * (see run-budget.ts). `external`: feed and Gemini requests (limit 50; the
+   * run budgets `budget` of them). `kv`: KV operations, which count with the D1
+   * statements in `d1_queries` toward the internal limit (`internal_limit`,
+   * budgeted at `internal_budget`). `processing_stopped`: article processing
+   * stopped early to stay within a budget; the remaining pending articles wait
+   * for the next run. `stop_reason` says which budget: 'external', 'internal'
+   * or 'wall_time' (ARTICLE_START_DEADLINE_SECONDS). `brief_stage_stopped`:
+   * brief-stage events were skipped after BRIEF_START_DEADLINE_SECONDS. Null if
+   * counting was unavailable.
+   */
+  subrequests: {
+    external: number;
+    kv: number;
+    budget: number;
+    limit: number;
+    internal_budget: number;
+    internal_limit: number;
+    processing_stopped: boolean;
+    stop_reason: ArticleStopReason | null;
+    brief_stage_stopped: boolean;
+  } | null;
 }
 
 const ERROR_SUMMARY_LENGTH = 200;
@@ -107,10 +179,28 @@ function emptyCounts(): ProcessingCounts {
 
 export async function runPipeline(env: Env): Promise<void> {
   const counter = createD1QueryCounter();
-  return runWithD1QueryCounter(counter, () => runPipelineCounted(env, counter));
+  const budget = createRunBudget();
+  // KV calls made through this env are counted for the run summary.
+  const runEnv: Env = { ...env, CACHE: countedKv(env.CACHE) };
+  return runWithD1QueryCounter(counter, () =>
+    runWithRunBudget(budget, () => runPipelineCounted(runEnv, counter, budget))
+  );
 }
 
-async function runPipelineCounted(env: Env, counter: D1QueryCounter): Promise<void> {
+/**
+ * Why one more article cannot start, or null if it can: it must leave the
+ * brief stage its reserve of external requests and internal subrequests, and
+ * start before ARTICLE_START_DEADLINE_SECONDS.
+ */
+function articleStopReason(counter: D1QueryCounter, budget: RunBudget, runStartedMs: number): ArticleStopReason | null {
+  if (Date.now() - runStartedMs >= ARTICLE_START_DEADLINE_SECONDS * 1000) return 'wall_time';
+  if (externalRemaining() < ARTICLE_SUBREQUEST_RESERVE + BRIEF_STAGE_SUBREQUEST_RESERVE) return 'external';
+  if (!counter.active || !budget.active) return null;
+  const internalUsed = counter.queries + budget.kv;
+  return internalUsed + ARTICLE_INTERNAL_RESERVE + BRIEF_STAGE_INTERNAL_RESERVE <= INTERNAL_SUBREQUEST_BUDGET ? null : 'internal';
+}
+
+async function runPipelineCounted(env: Env, counter: D1QueryCounter, budget: RunBudget): Promise<void> {
   const db = createDbClient(env);
   const summary: PipelineRunSummary = {
     version: 1,
@@ -125,7 +215,12 @@ async function runPipelineCounted(env: Env, counter: D1QueryCounter): Promise<vo
     retries: null,
     briefs: null,
     d1_queries: null,
+    subrequests: null,
   };
+  const runStartedMs = Date.now();
+  let processingStopped = false;
+  let stopReason: ArticleStopReason | null = null;
+  let briefStageStopped = false;
   const pipelineJob = await db.createPipelineJob({
     job_type: 'pipeline-run',
     status: 'running',
@@ -153,6 +248,7 @@ async function runPipelineCounted(env: Env, counter: D1QueryCounter): Promise<vo
         outcome: 'unconfigured',
         parsed: null,
         inserted: null,
+        held_back: null,
         newest_published_at: null,
         error: null,
       };
@@ -193,6 +289,7 @@ async function runPipelineCounted(env: Env, counter: D1QueryCounter): Promise<vo
         const ingest = await fetchAndIngest(env, source, { timing });
         entry.parsed = ingest.parsed;
         entry.inserted = ingest.inserted;
+        entry.held_back = ingest.held_back;
         entry.newest_published_at = ingest.newest_published_at;
         entry.outcome = 'healthy';
         await db.updateSourceHealth(source.id, {
@@ -207,7 +304,7 @@ async function runPipelineCounted(env: Env, counter: D1QueryCounter): Promise<vo
         const errorMsg = e instanceof Error ? e.message : 'Unknown error';
         const failures = (health?.consecutive_failures ?? 0) + 1;
         // A fetch that fails partway may have stored some items: the counts are unknown.
-        Object.assign(entry, { outcome: 'down', parsed: null, inserted: null, newest_published_at: null, error: errorText(e) });
+        Object.assign(entry, { outcome: 'down', parsed: null, inserted: null, held_back: null, newest_published_at: null, error: errorText(e) });
         summary.warnings.push({
           source_id: source.id,
           name: source.name,
@@ -239,6 +336,11 @@ async function runPipelineCounted(env: Env, counter: D1QueryCounter): Promise<vo
 
     for (const article of articles) {
       if (totalAttempts >= MAX_ARTICLES || deferred) break;
+      stopReason = articleStopReason(counter, budget, runStartedMs);
+      if (stopReason) {
+        processingStopped = true;
+        break;
+      }
       const claimed = await db.claimArticle(article.id);
       if (!claimed) continue;
 
@@ -262,11 +364,16 @@ async function runPipelineCounted(env: Env, counter: D1QueryCounter): Promise<vo
     summary.stale_articles_recovered = await db.recoverStaleProcessingArticles(900); // 15 minutes
 
     const remainingSlots = MAX_ARTICLES - totalAttempts;
-    if (remainingSlots > 0 && !deferred) {
+    if (remainingSlots > 0 && !deferred && !processingStopped) {
       const retryCandidates = await db.listRetryableFailedArticles(remainingSlots);
       for (const article of retryCandidates) {
         if (totalAttempts >= MAX_ARTICLES || deferred) break;
         if (attemptedThisRun.has(article.id)) continue;
+        stopReason = articleStopReason(counter, budget, runStartedMs);
+        if (stopReason) {
+          processingStopped = true;
+          break;
+        }
         const claimed = await db.claimFailedArticle(article.id);
         if (!claimed) continue;
 
@@ -298,6 +405,10 @@ async function runPipelineCounted(env: Env, counter: D1QueryCounter): Promise<vo
           const now = Math.floor(Date.now() / 1000);
           for (const event of activeEvents) {
             if (!event.id || !event.event_hash) continue;
+            if (Date.now() - runStartedMs >= BRIEF_START_DEADLINE_SECONDS * 1000) {
+              briefStageStopped = true;
+              break;
+            }
 
             // Phase 14: Bounded Scheduled Community Signal Generation
             try {
@@ -400,8 +511,22 @@ async function runPipelineCounted(env: Env, counter: D1QueryCounter): Promise<vo
   } finally {
     summary.completed_at = Math.floor(Date.now() / 1000);
     summary.d1_queries = counter.active ? counter.queries : null;
+    summary.subrequests = budget.active
+      ? {
+          external: budget.external,
+          kv: budget.kv,
+          budget: budget.budget,
+          limit: EXTERNAL_SUBREQUEST_LIMIT,
+          internal_budget: INTERNAL_SUBREQUEST_BUDGET,
+          internal_limit: INTERNAL_SUBREQUEST_LIMIT,
+          processing_stopped: processingStopped,
+          stop_reason: stopReason,
+          brief_stage_stopped: briefStageStopped,
+        }
+      : null;
     try {
       console.log(JSON.stringify({ event: 'pipeline_d1_queries', job_id: pipelineJob.id, d1_queries: summary.d1_queries }));
+      console.log(JSON.stringify({ event: 'pipeline_subrequests', job_id: pipelineJob.id, subrequests: summary.subrequests }));
     } catch {
       // logging must never affect the run
     }

@@ -11,6 +11,7 @@
 import type { Env } from '../types';
 import { classifyGeminiFailure, type GeminiFailureClass } from './gemini-errors';
 import { runGeminiAttempt, runGeminiInvocation } from './gemini-telemetry';
+import { externalRemaining } from './run-budget';
 
 /** Stable, free-tier models this Worker may call. Nothing outside this list is ever used. */
 export const ALLOWED_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.6-flash'] as const;
@@ -158,7 +159,11 @@ export interface AttemptRecord {
   cooldown_until?: number;
 }
 
-export type DeferralReason = 'models_unavailable' | 'access_denied' | 'model_not_found';
+/**
+ * 'run_budget': the scheduled run has too few external subrequests left for
+ * this task's worst case (MAX_ATTEMPTS_PER_TASK requests); see run-budget.ts.
+ */
+export type DeferralReason = 'models_unavailable' | 'access_denied' | 'model_not_found' | 'run_budget';
 
 /** No eligible model can serve the task right now; this is not the input's fault. */
 export class GeminiDeferredError extends Error {
@@ -246,6 +251,12 @@ async function runGeminiTaskRoute<T>(
   attempt: (model: AllowedModel) => Promise<T>,
   deps: RouterDeps
 ): Promise<TaskResult<T>> {
+  // Start a task only if the run can afford its worst case, so a scheduled run
+  // never reaches the Workers subrequest limit. Outside a run this is Infinity.
+  if (externalRemaining() < MAX_ATTEMPTS_PER_TASK) {
+    throw new GeminiDeferredError(task, 'run_budget', [], null);
+  }
+
   const attempts: AttemptRecord[] = [];
   let calls = 0;
   let lastError: unknown;

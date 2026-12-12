@@ -79,6 +79,7 @@ async function oldIngest(db: DbClient, source: Source, articles: IngestedArticle
   return {
     parsed: articles.length,
     inserted: ingested,
+    held_back: 0, // the pre-batch loop had no per-run cap; these feeds stay under it
     newest_published_at: published.length > 0 ? Math.max(...published) : null,
   };
 }
