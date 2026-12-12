@@ -173,10 +173,10 @@ describe('Ingestion of feeds stored by the pre-decoding parser (local D1)', () =
     expect(await snapshot()).toEqual(first);
 
     expect(first.articles.map((r: any) => ({ external_id: r.external_id, title: r.title, url: r.url, summary: r.summary }))).toEqual([
-      { external_id: 'https://news.example.test/story?id=1&src=rss', title: 'Chips & models', url: 'https://news.example.test/story?id=1&src=rss', summary: '<p>Fish &amp; chips</p>' },
+      { external_id: 'https://news.example.test/story?id=1&src=rss', title: 'Chips & models', url: 'https://news.example.test/story?id=1&src=rss', summary: 'Fish &amp; chips' },
       { external_id: 'tag:news.example.test,2026:att?v=1&r=2', title: 'AT&T signs AI deal', url: 'https://news.example.test/att', summary: null },
       { external_id: 'syndicated-1', title: 'OpenAI & Microsoft update', url: 'https://wire.example.test/update', summary: null },
-      { external_id: 'urn:example:e?x=1&y=2', title: 'Atom <b>bold</b> claim', url: 'https://news.example.test/e?a=1&b=2', summary: null },
+      { external_id: 'urn:example:e?x=1&y=2', title: 'Atom bold claim', url: 'https://news.example.test/e?a=1&b=2', summary: null },
     ]);
   });
 

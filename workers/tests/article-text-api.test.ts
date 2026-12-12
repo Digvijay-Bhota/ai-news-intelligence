@@ -109,6 +109,28 @@ const STORED_ARTICLES: Array<{
     rawContent: '<item><title>Single pass</title></item>',
     publishedAt: 1760001000,
   },
+  {
+    id: 6,
+    source: 'TechCrunch',
+    storedTitle: 'Plain title stays unchanged',
+    storedSummary: '&lt;img src=&quot;https://unapproved.example.test/photo.jpg&quot;&gt;<p>Nested <b>summary</b> &amp; &#8217;26</p><script>alert(1)</script><style>.x{}</style>',
+    expectedTitle: 'Plain title stays unchanged',
+    expectedSummary: 'Nested summary & ’26',
+    url: 'https://news.example.test/html-strip',
+    rawContent: '<item><description>&lt;img src="https://unapproved.example.test/photo.jpg"&gt;</description></item>',
+    publishedAt: 1760000900,
+  },
+  {
+    id: 7,
+    source: 'The Verge',
+    storedTitle: 'Why a < b stays intact',
+    storedSummary: '<img src="https://platform.theverge.com/uploads/only.jpg">',
+    expectedTitle: 'Why a < b stays intact',
+    expectedSummary: '',
+    url: 'https://news.example.test/empty-after-strip',
+    rawContent: '<item><title>Why a &lt; b stays intact</title></item>',
+    publishedAt: 1760000800,
+  },
 ];
 
 describe('API read-time HTML entity decoding (local D1 & KV)', () => {
@@ -139,13 +161,14 @@ describe('API read-time HTML entity decoding (local D1 & KV)', () => {
     expect(item.url).toBe(expected.url);
     expect(item.external_id).toBe(`ext-${expected.id}`);
     expect(item.source).toBe(expected.source);
+    expect(item.image_url ?? null).toBeNull();
   }
 
   it('decodes stored legacy entities once across feed, event detail, and article detail without double-decoding on cache hits', async () => {
     // Pass 1 (cache miss) and Pass 2 (KV cache hit) must match identically.
     for (let pass = 0; pass < 2; pass++) {
       const feed = await get('/api/v1/feed', env);
-      expect(feed.items.map((i: any) => i.id)).toEqual([1, 2, 3, 4, 5]);
+      expect(feed.items.map((i: any) => i.id)).toEqual([1, 2, 3, 4, 5, 6, 7]);
       for (const expected of STORED_ARTICLES) {
         const item = feed.items.find((i: any) => i.id === expected.id);
         assertArticleTextAndInvariants(item, expected);
