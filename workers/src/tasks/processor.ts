@@ -7,6 +7,7 @@ import { createDbClient } from '../db/client';
 import { generateEnrichment, matchEventToCluster, type GeminiResponse } from './gemini';
 import { attemptsMetadata, GeminiDeferredError, getModelRoute, runGeminiTask } from './model-router';
 import { formatSandboxedArticleForEnrichment, PROMPT_SANDBOX_SECURITY_RULES } from './prompt-sandbox';
+import { MATCH_WINDOW_EVENT_LIMIT, MATCH_WINDOW_SECONDS, selectMatchCandidates, type MatchCandidateEvent } from './event-candidates';
 
 export async function processArticle(env: Env, article: ArticleRaw): Promise<void> {
   const db = createDbClient(env);
@@ -81,16 +82,25 @@ ${sandboxedArticle}
       await db.linkArticleTopic(article.id, topic.id, 1.0);
     }
 
-    // Pre-fetch candidate events for semantic matching (bounded to 30)
-    let candidateEvents: { id: number; event_hash: string; title: string; description: string | null; severity: string }[] = [];
+    // Candidate events for matching: active events with an article published
+    // in the window before this article (see event-candidates.ts).
+    let windowEvents: MatchCandidateEvent[] = [];
     if (enrichment.events.length > 0) {
-      candidateEvents = await db.getRecentActiveEvents(30);
+      const anchor = article.published_at ?? Math.floor(Date.now() / 1000);
+      windowEvents = await db.getEventMatchCandidates(anchor - MATCH_WINDOW_SECONDS, MATCH_WINDOW_EVENT_LIMIT);
     }
 
     // Save events
     for (const eventData of enrichment.events) {
       let matchedEventId: number | null = null;
       let eventHash = '';
+
+      // Only events that share enough words with this one are offered to
+      // Gemini; with none, no match call is made and a new event is created.
+      const candidateEvents = selectMatchCandidates(
+        { title: eventData.title, description: eventData.description ?? null, articleTitle: article.title },
+        windowEvents
+      ).map(({ event }) => ({ id: event.id, event_hash: event.event_hash, title: event.title, description: event.description, severity: event.severity }));
 
       if (candidateEvents.length > 0) {
         try {
