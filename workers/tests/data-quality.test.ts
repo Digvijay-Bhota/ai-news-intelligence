@@ -52,6 +52,8 @@ describe('relevance filter (titles only, conservative)', () => {
     ['Nintendo’s Switch 2 console is $50 off for Black Friday', 'deals'],
     ['Peacock subscriptions are up to 66 percent off for Black Friday', 'deals'],
     ['Anker’s 100W universal travel charger is down to $60, its lowest price yet', 'deals'],
+    ['The Garmin Forerunner 265S is down to $300, its best price of the year', 'deals'],
+    ['Metroid Prime 4: Beyond is over half off for Switch 2', 'deals'],
     ['Harman Kardon’s classic, see-through SoundSticks 4 are half off', 'deals'],
     ['Kodak’s ultra-cute Charmera keychain camera is on sale for just $30', 'deals'],
     ['Cyber Monday is your last chance to save big on Hulu, Disney Plus, and HBO Max', 'deals'],
@@ -78,6 +80,30 @@ describe('relevance filter (titles only, conservative)', () => {
     'Review: The Asus ProArt P16 offers a glimpse of a future powered by local AI',
     'Voyager 1 stopped communicating, so NASA tried turning it off and on again',
     '',
+    // Review of PR #62: business deals, market prices, season-related industry
+    // news, rankings and product teasers are news, not shopping.
+    'OpenAI strikes deals for licensed training data',
+    'Google signs billion-dollar deals for nuclear power',
+    'Microsoft and Nvidia reach deals on AI chips',
+    'US and EU strike deals on AI regulation',
+    'Apple faces antitrust scrutiny over search deals under ruling',
+    'The 10 biggest AI deals of 2026',
+    'Top AI cloud deals reshape the startup market',
+    'Nvidia stock drops to $95 amid export ban',
+    'Bitcoin drops to $80,000',
+    'OpenAI API price drop intensifies AI price war',
+    'Anthropic API is now just $3 per million tokens',
+    'Shopify hits $9B in Black Friday sales',
+    'Amazon Prime Day sales hit record $14B with AI shopping tools',
+    'FTC investigates Black Friday dynamic price hikes',
+    'Cloudflare says Black Friday traffic strained low cache hit rate',
+    'The 5 best AI coding models released in 2026',
+    '10 best AI research breakthroughs of the year',
+    'A first look at SpaceX Starship Flight 8 launchpad',
+    'Waymo shares first look at sixth-gen robotaxi',
+    'Samsung shares teaser for tri-fold smartphone',
+    // "Review:" alone is not a gaming cue.
+    'Review: Godzilla Minus Zero joins the list of truly stellar sequels',
   ];
 
   it.each(DROPPED)('drops "%s" (%s)', (title, reason) => {
