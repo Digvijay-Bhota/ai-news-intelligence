@@ -298,10 +298,23 @@ it('GET /api/v1/events returns active events', async () => {
   }
 
   describe('Health', () => {
+    async function withHealthySnapshot<T>(fn: () => Promise<T>): Promise<T> {
+      const { DbClient } = await import('../src/db/client');
+      const spy = vitest.spyOn(DbClient.prototype, 'getHealthSnapshot').mockResolvedValue({
+        last_success_at: Math.floor(Date.now() / 1000) - 60,
+        sources: [{ feed_url: 'https://example.com/feed', status: 'healthy', consecutive_failures: 0, last_failure_at: null }],
+      });
+      try {
+        return await fn();
+      } finally {
+        spy.mockRestore();
+      }
+    }
+
     it('returns healthy status with version and environment metadata', async () => {
       const env = makeEnv();
       const req = await signedRequest('http://localhost/api/v1/health', 'GET');
-      const res = await route(req, env);
+      const res = await withHealthySnapshot(() => route(req, env));
       expect(res.status).toBe(200);
       const json = (await res.json()) as ApiResponse<any>;
       expect(json.success).toBe(true);
@@ -313,7 +326,7 @@ it('GET /api/v1/events returns active events', async () => {
     it('returns custom version and environment when provided in env', async () => {
       const env = { ...makeEnv(), ENVIRONMENT: 'production', VERSION: '0.8.0-custom' };
       const req = await signedRequest('http://localhost/api/v1/health', 'GET');
-      const res = await route(req, env);
+      const res = await withHealthySnapshot(() => route(req, env));
       expect(res.status).toBe(200);
       const json = (await res.json()) as ApiResponse<any>;
       expect(json.success).toBe(true);

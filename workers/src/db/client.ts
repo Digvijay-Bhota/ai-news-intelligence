@@ -2,6 +2,7 @@
  * D1 Database Access Layer — Phase 0 (Canonical)
  */
 
+import type { HealthSnapshot } from '../utils/health';
 import type { Env, ArticleRaw, Source, Topic, Event, PipelineJob, AiJob, DedupHash, SourceHealth, User, UserFollow, FollowTargetType, UserPreference, SavedArticle, HiddenStory, PipelineToken, EventBriefRow, EventNarrativeDeltaRow, EventClaimComparisonRow, PersonalizedFeedItem, PersonalizedFeedResult, UserEventRead, SinceLastSeenFeedResult, SinceLastSeenInfo, UserProfile } from '../types';
 import { getEventFreshness } from '../utils/freshness';
 import { capSeverity } from '../utils/severity';
@@ -99,6 +100,35 @@ export class DbClient {
 
   async getSourceByName(name: string): Promise<Source | null> {
     return this.db.prepare('SELECT * FROM sources WHERE name = ?1').bind(name).first<Source>();
+  }
+
+  /**
+   * What GET /api/v1/health needs, in two small reads: the completion time of
+   * the latest completed pipeline run (uses idx_pipeline_jobs_status), and each
+   * active source's feed URL presence and breaker inputs.
+   */
+  async getHealthSnapshot(): Promise<HealthSnapshot> {
+    const [last, sources] = await Promise.all([
+      this.db
+        .prepare(
+          `SELECT completed_at FROM pipeline_jobs
+           WHERE status = 'completed' AND job_type = 'pipeline-run'
+           ORDER BY id DESC LIMIT 1`
+        )
+        .first<{ completed_at: number | null }>(),
+      this.db
+        .prepare(
+          `SELECT s.feed_url, h.status, h.consecutive_failures, h.last_failure_at
+           FROM sources s
+           LEFT JOIN source_health h ON h.source_id = s.id
+           WHERE s.active = 1`
+        )
+        .all<HealthSnapshot['sources'][number]>(),
+    ]);
+    return {
+      last_success_at: typeof last?.completed_at === 'number' ? last.completed_at : null,
+      sources: sources.results ?? [],
+    };
   }
 
   async getSourcesBatch(sourceIds: number[]): Promise<Map<number, string>> {
