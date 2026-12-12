@@ -71,6 +71,19 @@ describe('Event detail page — stored brief', () => {
     expect(screen.getByText('Launch date is set.')).toBeInTheDocument();
     expect(screen.getByText('Source Material')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Share story:/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy link' })).toBeInTheDocument();
+  });
+
+  it('omits internal details ("Version 1", "x articles/day") while keeping Why It Matters and What Remains Uncertain', async () => {
+    const body = detail('e1');
+    body.data.brief_metadata!.version = 1;
+    body.data.intelligence.coverage_density = 4.2;
+    await renderPage(body);
+
+    expect(screen.queryByText(/Version\s+1/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/articles\/day/i)).not.toBeInTheDocument();
+    expect(screen.getByText('Why It Matters')).toBeInTheDocument();
+    expect(screen.getByText('What Remains Uncertain')).toBeInTheDocument();
   });
 
   it('shows the existing not-yet-generated state without inventing a brief', async () => {

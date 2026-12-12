@@ -6,7 +6,7 @@ import type { BriefingStory } from '../../lib/dailyBriefing';
 import { formatBriefTimestampUtc, getBriefUpdateNotice } from '../../lib/briefStatus';
 import { formatRelativeTime } from '../../lib/utils';
 import { ShareButton } from '../ShareButton';
-import { StoryVisual } from './StoryVisual';
+import { StoryCard } from '../StoryCard';
 
 function plural(n: number, one: string, many = `${one}s`) {
   return `${n} ${n === 1 ? one : many}`;
@@ -39,9 +39,9 @@ function StoryField({
 
   const bodyClass =
     variant === 'muted'
-      ? 'font-sans text-xs sm:text-sm leading-relaxed text-slate'
+      ? 'font-sans text-xs leading-relaxed text-slate'
       : lead && variant === 'accent'
-        ? 'font-serif text-[15px] sm:text-base leading-relaxed text-charcoal'
+        ? 'font-serif text-[15px] leading-relaxed text-charcoal'
         : 'font-sans text-sm leading-relaxed text-charcoal';
 
   return (
@@ -115,7 +115,7 @@ function BriefNotice({ story }: { story: BriefingStory }) {
 
 function StoryMetaRow({ story, lead, position }: { story: BriefingStory; lead: boolean; position: number }) {
   return (
-    <div className="mb-3 flex flex-col gap-2 font-sans text-[11px]">
+    <div className="flex flex-col gap-2 font-sans text-[11px]">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span
@@ -172,218 +172,84 @@ function StoryMetaRow({ story, lead, position }: { story: BriefingStory; lead: b
   );
 }
 
-function StoryCardFooter({
-  href,
-  story,
-  lead,
-}: {
-  href: string;
-  story: BriefingStory;
-  lead: boolean;
-}) {
-  return (
-    <div
-      className={`mt-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-divider font-sans text-xs text-slate ${
-        lead ? 'px-5 py-3.5 sm:px-8 sm:py-4 lg:col-span-12' : 'pt-3.5'
-      }`}
-    >
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-        <Link
-          href={`${href}#source-material`}
-          aria-label={`${plural(story.sourceCount, 'source')} and ${plural(story.articleCount, 'article')} for: ${story.title}`}
-          className="rounded font-semibold hover:text-ink hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        >
-          {plural(story.sourceCount, 'source')} · {plural(story.articleCount, 'article')}
-        </Link>
-        {story.citationCount > 0 && (
-          <>
-            <span className="text-muted" aria-hidden="true">·</span>
-            <Link
-              href={`${href}#evidence-sources`}
-              aria-label={`${plural(story.citationCount, 'citation')} for: ${story.title}`}
-              className="rounded font-semibold hover:text-ink hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            >
-              {plural(story.citationCount, 'citation')}
-            </Link>
-          </>
-        )}
-      </div>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <ShareButton path={href} title={story.title} className="-ml-2 sm:ml-0" />
-        <Link
-          href={href}
-          aria-label={`Read the full story: ${story.title}`}
-          className="inline-flex shrink-0 items-center gap-1 rounded font-bold uppercase tracking-widest text-accent hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        >
-          Full story <span aria-hidden="true">→</span>
-        </Link>
-      </div>
-    </div>
-  );
-}
-
 export function BriefingStoryCard({ story, lead = false, position }: { story: BriefingStory; lead?: boolean; position: number }) {
   const href = `/events/${story.hash}`;
-  const titleId = `briefing-story-${story.hash}`;
-  const HeadingTag = lead ? 'h2' : 'h3';
-
-  const cardAccentBorder = story.isCritical || story.isDeveloping ? 'border-t-2 border-t-developing' : '';
-
-  if (lead) {
-    const notice = getBriefUpdateNotice(
-      story.latestAttempt,
-      story.briefOutdated,
-      story.unincorporatedArticleCount
-    );
-    const hasSidebarContent = Boolean(
-      story.change || story.uncertainty || story.entities.length > 0 || notice,
-    );
-
-    return (
-      <article
-        aria-labelledby={titleId}
-        className={`group flex flex-col overflow-hidden rounded-2xl border border-divider ${cardAccentBorder} bg-surface shadow-sm transition-colors motion-reduce:transition-none hover:border-border focus-within:border-border lg:grid lg:grid-cols-12 ${
-          hasSidebarContent ? 'lg:grid-rows-[auto_1fr]' : ''
-        }`}
-      >
-        <StoryVisual
-          seed={story.topics[0] ?? story.hash}
-          label={hasSidebarContent ? (story.topics[0] ?? null) : null}
-          priority
-          className={
-            hasSidebarContent
-              ? 'min-h-[4.5rem] border-b border-divider sm:min-h-[5rem] lg:col-span-5 lg:col-start-8 lg:row-start-1 lg:min-h-[8.5rem] lg:border-l'
-              : 'min-h-[2.25rem] border-b border-divider sm:px-8 lg:col-span-12'
-          }
-        />
-
-        <div
-          className={`flex min-w-0 flex-col p-5 sm:p-8 ${
-            hasSidebarContent
-              ? 'lg:col-span-7 lg:col-start-1 lg:row-start-1 lg:row-span-2'
-              : 'lg:col-span-12'
-          }`}
-        >
-          <StoryMetaRow story={story} lead position={position} />
-
-          <HeadingTag
-            id={titleId}
-            className="mb-3.5 max-w-[38ch] font-serif text-2xl font-bold leading-[1.15] tracking-[-0.015em] text-ink sm:text-3xl lg:text-[2.125rem]"
-          >
-            <Link
-              href={href}
-              className="rounded decoration-accent/55 underline-offset-4 group-hover:underline hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            >
-              {story.title}
-            </Link>
-          </HeadingTag>
-
-          <p className="max-w-[62ch] font-serif text-base leading-[1.65] text-charcoal sm:text-lg">
-            {story.summary}
-          </p>
-
-          {story.whyItMatters && (
-            <dl className="mt-6 max-w-[62ch] border-t border-divider/80 pt-5">
-              <StoryField label="Why it matters" lead variant="accent">
-                {story.whyItMatters}
-              </StoryField>
-            </dl>
-          )}
-        </div>
-
-        {hasSidebarContent && (
-          <div className="flex min-w-0 flex-col justify-between gap-4 border-t border-divider bg-paper/45 p-5 sm:p-6 lg:col-span-5 lg:col-start-8 lg:row-start-2 lg:border-t-0 lg:border-l lg:px-7 lg:py-6">
-            {(story.change || story.uncertainty || story.entities.length > 0) && (
-              <dl className="space-y-4">
-                {story.change && (
-                  <StoryField label={story.change.label} lead>
-                    {story.change.text}
-                  </StoryField>
-                )}
-                {story.uncertainty && (
-                  <StoryField label="What's uncertain" lead variant="muted">
-                    {story.uncertainty}
-                  </StoryField>
-                )}
-                <EntitiesList entities={story.entities} />
-              </dl>
-            )}
-            {notice && <BriefNotice story={story} />}
-          </div>
-        )}
-
-        <StoryCardFooter href={href} story={story} lead />
-      </article>
-    );
-  }
-
-  const secondaryNotice = getBriefUpdateNotice(
+  const notice = getBriefUpdateNotice(
     story.latestAttempt,
     story.briefOutdated,
-    story.unincorporatedArticleCount
+    story.unincorporatedArticleCount,
   );
   const hasSupportingBrief = Boolean(
     story.whyItMatters || story.change || story.uncertainty || story.entities.length > 0,
   );
 
   return (
-    <article
-      aria-labelledby={titleId}
-      className={`group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-divider ${cardAccentBorder} bg-surface shadow-sm transition-colors motion-reduce:transition-none hover:border-border focus-within:border-border`}
-    >
-      <StoryVisual
-        seed={story.topics[0] ?? story.hash}
-        className="min-h-[2.25rem] border-b border-divider"
-      />
-
-      <div className="flex min-w-0 flex-1 flex-col p-5 sm:p-6">
-        <StoryMetaRow story={story} lead={false} position={position} />
-
-        <HeadingTag
-          id={titleId}
-          className="mb-2.5 font-serif text-lg font-bold leading-snug tracking-[-0.01em] text-ink sm:text-xl"
-        >
+    <StoryCard
+      href={href}
+      title={story.title}
+      summary={story.summary}
+      category={story.category}
+      headingLevel={lead ? 'h2' : 'h3'}
+      lead={lead}
+      eyebrow={<StoryMetaRow story={story} lead={lead} position={position} />}
+      original={
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-sans text-xs text-slate">
+          <Link
+            href={`${href}#source-material`}
+            aria-label={`${plural(story.sourceCount, 'source')} and ${plural(story.articleCount, 'article')} for: ${story.title}`}
+            className="rounded font-semibold hover:text-ink hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            {plural(story.sourceCount, 'source')} · {plural(story.articleCount, 'article')}
+          </Link>
+          {story.citationCount > 0 && (
+            <>
+              <span className="text-muted" aria-hidden="true">·</span>
+              <Link
+                href={`${href}#evidence-sources`}
+                aria-label={`${plural(story.citationCount, 'citation')} for: ${story.title}`}
+                className="rounded font-semibold hover:text-ink hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                {plural(story.citationCount, 'citation')}
+              </Link>
+            </>
+          )}
+        </div>
+      }
+      actions={
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+          <ShareButton path={href} title={story.title} />
           <Link
             href={href}
-            className="rounded decoration-accent/55 underline-offset-4 group-hover:underline hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            aria-label={`Read the full story: ${story.title}`}
+            className="inline-flex shrink-0 items-center gap-1 rounded font-bold uppercase tracking-widest text-accent hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
-            {story.title}
+            Full story <span aria-hidden="true">→</span>
           </Link>
-        </HeadingTag>
+        </div>
+      }
+    >
+      {hasSupportingBrief && (
+        <dl className="space-y-3.5 border-t border-divider/80 pt-3.5">
+          {story.whyItMatters && (
+            <StoryField label="Why it matters" lead={lead} variant="accent">
+              {story.whyItMatters}
+            </StoryField>
+          )}
+          {story.change && (
+            <StoryField label={story.change.label} lead={lead}>
+              {story.change.text}
+            </StoryField>
+          )}
+          {story.uncertainty && (
+            <StoryField label="What's uncertain" lead={lead} variant="muted">
+              {story.uncertainty}
+            </StoryField>
+          )}
+          <EntitiesList entities={story.entities} />
+        </dl>
+      )}
 
-        <p className="mb-5 max-w-[60ch] font-sans text-sm leading-relaxed text-charcoal line-clamp-3">
-          {story.summary}
-        </p>
-
-        {hasSupportingBrief && (
-          <dl className="mb-5 flex-1 space-y-3.5 border-t border-divider/80 pt-4">
-            {story.whyItMatters && (
-              <StoryField label="Why it matters" lead={false} variant="accent">
-                {story.whyItMatters}
-              </StoryField>
-            )}
-            {story.change && (
-              <StoryField label={story.change.label} lead={false}>
-                {story.change.text}
-              </StoryField>
-            )}
-            {story.uncertainty && (
-              <StoryField label="What's uncertain" lead={false} variant="muted">
-                {story.uncertainty}
-              </StoryField>
-            )}
-            <EntitiesList entities={story.entities} />
-          </dl>
-        )}
-
-        {secondaryNotice && (
-          <div className="mb-4">
-            <BriefNotice story={story} />
-          </div>
-        )}
-
-        <StoryCardFooter href={href} story={story} lead={false} />
-      </div>
-    </article>
+      {notice && <BriefNotice story={story} />}
+    </StoryCard>
   );
 }

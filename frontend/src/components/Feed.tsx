@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useUserArticles } from '../lib/userArticlesContext';
 import { fetchFeed } from '../lib/api';
 import type { Article } from '../types';
@@ -18,10 +18,13 @@ interface FeedProps {
 }
 
 export function Feed({ topicsOverride, sourceNamesOverride }: FeedProps = {}) {
+  const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const q = searchParams.get('q') || undefined;
   const topic = searchParams.get('topic') || undefined;
   const source_id = searchParams.get('source_id') || undefined;
+  const category = searchParams.get('category') || undefined;
 
   const [articles, setArticles] = useState<Article[]>([]);
   const { hiddenArticleIds } = useUserArticles();
@@ -109,9 +112,48 @@ export function Feed({ topicsOverride, sourceNamesOverride }: FeedProps = {}) {
     return <ErrorState message={error} onRetry={retry} />;
   }
 
-  const visibleArticles = articles.filter(a => !hiddenArticleIds.has(a.id));
+  const visibleArticles = articles.filter(a => {
+    if (hiddenArticleIds.has(a.id)) return false;
+    if (category && (a.category ?? '').toLowerCase() !== category.toLowerCase()) return false;
+    return true;
+  });
 
   if (!loading && visibleArticles.length === 0) {
+    if (category && articles.length > 0) {
+      const clearCategory = () => {
+        const params = new URLSearchParams(searchParams.toString());
+        params.delete('category');
+        const next = params.toString();
+        router.push(next ? `${pathname}?${next}` : pathname);
+      };
+      return (
+        <div className="rounded-xl border border-border bg-surface p-8 text-center">
+          <p className="font-serif text-lg font-semibold text-ink mb-2">No loaded articles in this category</p>
+          <p className="font-sans text-sm text-slate mb-4">
+            Try another category, clear the filter, or load more articles.
+          </p>
+          <div className="flex flex-wrap justify-center gap-3">
+            <button
+              type="button"
+              onClick={clearCategory}
+              className="rounded-md border border-accent-border bg-accent-soft px-4 py-2 font-sans text-xs font-semibold text-accent hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              Show all categories
+            </button>
+            {hasMore && (
+              <button
+                type="button"
+                onClick={loadMore}
+                disabled={loadingMore}
+                className="rounded-md border border-border bg-surface px-4 py-2 font-sans text-xs font-semibold text-charcoal hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
+              >
+                {loadingMore ? 'Loading more...' : 'Load more articles'}
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    }
     return <EmptyState />;
   }
 
@@ -131,7 +173,7 @@ export function Feed({ topicsOverride, sourceNamesOverride }: FeedProps = {}) {
         ))}
       </div>
 
-      {hasMore && (
+      {hasMore ? (
         <div className="mt-12 flex justify-center">
           <button
             onClick={loadMore}
@@ -151,6 +193,10 @@ export function Feed({ topicsOverride, sourceNamesOverride }: FeedProps = {}) {
             )}
           </button>
         </div>
+      ) : (
+        <p className="mt-10 border-t border-divider pt-6 text-center font-sans text-xs text-muted">
+          You&apos;re all caught up
+        </p>
       )}
     </div>
   );

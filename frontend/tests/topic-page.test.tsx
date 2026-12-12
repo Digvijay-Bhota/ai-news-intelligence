@@ -4,8 +4,9 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, act } from '@testing-library/react';
+import { render, screen, waitFor, act, fireEvent, within } from '@testing-library/react';
 import TopicPage from '../src/app/topics/[slug]/page';
+import TopicsPage from '../src/app/topics/page';
 import { UserArticlesProvider } from '../src/lib/userArticlesContext';
 import * as api from '../src/lib/api';
 
@@ -144,5 +145,30 @@ describe('Topic page feed requests', () => {
     await waitFor(() => expect(api.fetchFeed).toHaveBeenCalledTimes(2));
     expect(api.fetchFeed).toHaveBeenLastCalledWith(...feedCall('chips', ['ai']));
     await waitFor(() => expect(screen.getByText('ai story')).toBeInTheDocument());
+  });
+});
+
+describe('Topics directory page', () => {
+  it('shows the 8 main category chips at the top and searches the loaded topics client-side', async () => {
+    render(
+      <UserArticlesProvider>
+        <TopicsPage />
+      </UserArticlesProvider>,
+    );
+
+    const catRegion = screen.getByRole('region', { name: 'Main categories' });
+    const links = within(catRegion).getAllByRole('link');
+    expect(links.map(l => l.textContent)).toEqual([
+      'AI', 'Security', 'Policy', 'Business', 'Science', 'Transport', 'Devices', 'Software',
+    ]);
+    expect(links[0]).toHaveAttribute('href', '/?category=ai');
+
+    await waitFor(() => expect(screen.getByText('Artificial Intelligence')).toBeInTheDocument());
+    expect(screen.getByText('Robotics')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Search topics'), { target: { value: 'robo' } });
+    expect(screen.queryByText('Artificial Intelligence')).not.toBeInTheDocument();
+    expect(screen.getByText('Robotics')).toBeInTheDocument();
+    expect(api.fetchTopics).toHaveBeenCalledTimes(1);
   });
 });

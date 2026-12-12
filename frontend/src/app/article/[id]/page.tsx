@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { env } from 'cloudflare:workers';
 import { generateHmac } from '../../../utils/hmac';
 import { FollowButton } from '../../../components/FollowButton';
+import { CopyLinkButton } from '../../../components/CopyLinkButton';
 import type { ArticleDetail } from '../../../types';
 
 export const runtime = 'edge';
@@ -74,10 +75,11 @@ export default async function ArticlePage({ params }: { params: Promise<{ id: st
 
   return (
     <div className="max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8">
-      <div className="mb-8">
+      <div className="mb-8 flex flex-wrap items-center justify-between gap-3">
         <Link href="/" className="inline-flex items-center text-sm font-medium text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded transition-colors">
           &larr; Back to Feed
         </Link>
+        <CopyLinkButton path={`/article/${id}`} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">

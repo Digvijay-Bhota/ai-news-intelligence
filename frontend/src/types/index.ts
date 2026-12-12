@@ -109,6 +109,7 @@ export interface EventDetailResponse {
       started_at: number | null;
       last_published_at: number | null;
       freshness: "developing" | "active" | "stale";
+      category?: string | null;
     };
     coverage: {
       total_articles: number;
@@ -204,6 +205,7 @@ export interface EventSummary {
   article_count: number;
   last_published_at: number | null;
   freshness: "developing" | "active" | "stale";
+  category?: string | null;
   source_count?: number;
   first_published_at?: number | null;
   topics?: string[];

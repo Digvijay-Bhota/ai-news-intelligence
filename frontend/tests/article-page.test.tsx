@@ -4,7 +4,7 @@
  * { success, data } article-detail body; no network or production access.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, within, fireEvent, waitFor } from '@testing-library/react';
 import { env } from 'cloudflare:workers';
 import ArticlePage from '../src/app/article/[id]/page';
 
@@ -90,5 +90,15 @@ describe('Article page Key Entities', () => {
 
     expect(container.innerHTML).not.toContain(IMAGE_URL);
     expect(screen.queryByText('Verge Photo Desk')).not.toBeInTheDocument();
+  });
+
+  it('renders a copy-link button that copies the article URL', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await renderArticle(articleDetail());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy link' }));
+    await waitFor(() => expect(screen.getByText('Link copied')).toBeInTheDocument());
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/article/1`);
   });
 });

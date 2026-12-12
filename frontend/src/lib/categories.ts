@@ -17,6 +17,17 @@ export const CATEGORY_STYLES: Record<string, { label: string; hue: number }> = {
   tech: { label: 'Tech', hue: 85 },
 };
 
+export const MAIN_CATEGORIES = [
+  'ai',
+  'security',
+  'policy',
+  'business',
+  'science',
+  'transportation',
+  'devices',
+  'software',
+] as const;
+
 export const DEFAULT_CATEGORY = 'tech';
 
 export function categoryKey(category: string | null | undefined): string {

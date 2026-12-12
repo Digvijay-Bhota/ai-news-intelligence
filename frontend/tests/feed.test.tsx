@@ -3,7 +3,7 @@
  */
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { Feed } from '../src/components/Feed';
 import { FeedFilters } from '../src/components/FeedFilters';
 import { ArticleCard } from '../src/components/ArticleCard';
@@ -214,7 +214,7 @@ describe('Feed', () => {
     });
   });
 
-  it('no more pages behavior hides load more button', async () => {
+  it('no more pages behavior hides load more button and shows caught-up marker', async () => {
     vi.mocked(api.fetchFeed).mockResolvedValueOnce({
       success: true,
       data: {
@@ -230,6 +230,35 @@ describe('Feed', () => {
     });
 
     expect(screen.queryByRole('button', { name: /Load more articles/i })).toBeNull();
+    expect(screen.getByText("You're all caught up")).toBeInTheDocument();
+  });
+
+  it('filters loaded articles client-side by category without making extra backend calls', async () => {
+    vi.mocked(api.fetchFeed).mockResolvedValueOnce({
+      success: true,
+      data: {
+        meta: { limit: 20, offset: 0, total: 2 },
+        items: [
+          { ...mockArticle, id: 1, title: 'AI Story', category: 'ai' },
+          { ...mockArticle, id: 2, title: 'Security Story', category: 'security' },
+        ],
+      },
+    });
+
+    const { rerender } = renderWithProvider(<Feed />);
+    await waitFor(() => expect(screen.getByText('AI Story')).toBeInTheDocument());
+    expect(screen.getByText('Security Story')).toBeInTheDocument();
+
+    mockSearchParams = new URLSearchParams('category=security');
+    rerender(<UserArticlesProvider><Feed /></UserArticlesProvider>);
+    expect(screen.queryByText('AI Story')).not.toBeInTheDocument();
+    expect(screen.getByText('Security Story')).toBeInTheDocument();
+    expect(api.fetchFeed).toHaveBeenCalledTimes(1);
+
+    mockSearchParams = new URLSearchParams('category=policy');
+    rerender(<UserArticlesProvider><Feed /></UserArticlesProvider>);
+    expect(screen.getByText('No loaded articles in this category')).toBeInTheDocument();
+    expect(api.fetchFeed).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -237,6 +266,7 @@ describe('Article Actions', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    mockSearchParams = new URLSearchParams();
     // mock global fetch
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
       ok: true,
@@ -368,6 +398,16 @@ describe('Feed Filters', () => {
     mockSearchParams = new URLSearchParams('q=second');
     rerender(ui());
     expect(input).toHaveValue('second');
+    await waitFor(() => expect(api.fetchTopics).toHaveBeenCalled());
+  });
+
+  it('shows the 8 main category chips alongside All', async () => {
+    renderWithProvider(<FeedFilters />);
+    const group = screen.getByRole('group', { name: 'Filter by category' });
+    const chips = within(group).getAllByRole('button');
+    expect(chips.map(c => c.textContent)).toEqual([
+      'All', 'AI', 'Security', 'Policy', 'Business', 'Science', 'Transport', 'Devices', 'Software',
+    ]);
     await waitFor(() => expect(api.fetchTopics).toHaveBeenCalled());
   });
 });

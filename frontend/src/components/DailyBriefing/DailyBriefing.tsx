@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { loadDailyBriefing, MIN_FULL_BRIEFING, type DailyBriefingResult } from '../../lib/dailyBriefing';
+import { loadDailyBriefing, MAX_STORIES, MIN_FULL_BRIEFING, type DailyBriefingResult } from '../../lib/dailyBriefing';
 import { BriefingStoryCard } from './BriefingStoryCard';
 import { DailyBriefingEmpty, DailyBriefingError, DailyBriefingSkeleton } from './BriefingStates';
 
@@ -35,7 +35,7 @@ export function DailyBriefing() {
     setAttempt(a => a + 1);
   };
 
-  const stories = state.status === 'ready' ? state.result.stories : [];
+  const stories = (state.status === 'ready' ? state.result.stories : []).slice(0, MAX_STORIES);
   const [lead, ...rest] = stories;
 
   return (
@@ -99,7 +99,8 @@ export function DailyBriefing() {
             </div>
           )}
 
-          <div className="flex items-center justify-end border-t border-divider pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-divider pt-4">
+            <p className="font-sans text-xs text-muted">You&apos;re all caught up</p>
             <Link
               href="/events"
               className="inline-flex items-center gap-1.5 rounded font-sans text-xs font-bold uppercase tracking-widest text-slate hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
