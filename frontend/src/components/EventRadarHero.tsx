@@ -32,11 +32,11 @@ export function EventRadarHero() {
   if (loading) {
     return (
       <section aria-label="Loading event radar" className="mb-12 animate-pulse space-y-4">
-        <div className="h-3 bg-divider rounded w-32" />
-        <div className="h-8 bg-divider rounded w-1/2" />
+        <div className="h-3 bg-skeleton rounded w-32" />
+        <div className="h-8 bg-skeleton rounded w-1/2" />
         <Divider className="my-6" />
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {[1,2,3].map(i => <div key={i} className="h-40 bg-divider rounded" />)}
+          {[1,2,3].map(i => <div key={i} className="h-40 bg-skeleton rounded" />)}
         </div>
       </section>
     );
@@ -54,9 +54,9 @@ export function EventRadarHero() {
         {summary && (
           <Metadata>
             <span><span className="font-bold text-developing">{summary.developing}</span> Developing</span>
-            <span className="text-divider">·</span>
+            <span className="text-muted" aria-hidden="true">·</span>
             <span><span className="font-bold">{summary.active}</span> Active</span>
-            <span className="text-divider">·</span>
+            <span className="text-muted" aria-hidden="true">·</span>
             <span><span className="font-bold">{summary.total}</span> Total</span>
           </Metadata>
         )}

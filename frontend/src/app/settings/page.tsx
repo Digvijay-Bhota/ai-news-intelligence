@@ -136,10 +136,10 @@ export default function SettingsPage() {
   if (loading) {
     return (
       <div className="max-w-3xl mx-auto py-12 px-4">
-        <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-50 mb-8">Settings</h1>
+        <h1 className="text-3xl font-bold text-ink mb-8">Settings</h1>
         <div className="animate-pulse space-y-6">
-          <div className="h-40 bg-gray-100 dark:bg-gray-800 rounded-lg"></div>
-          <div className="h-40 bg-gray-100 dark:bg-gray-800 rounded-lg"></div>
+          <div className="h-40 bg-skeleton border border-divider rounded-lg"></div>
+          <div className="h-40 bg-skeleton border border-divider rounded-lg"></div>
         </div>
       </div>
     );
@@ -147,23 +147,23 @@ export default function SettingsPage() {
 
   return (
     <div className="max-w-3xl mx-auto py-12 px-4 sm:px-6">
-      <h1 className="text-3xl font-extrabold text-gray-900 dark:text-gray-50 mb-2">Settings</h1>
-      <p className="text-gray-600 dark:text-gray-400 mb-8">Customize your AI News Intelligence experience.</p>
+      <h1 className="text-3xl font-extrabold text-ink mb-2">Settings</h1>
+      <p className="text-slate mb-8">Customize your AI News Intelligence experience.</p>
 
       {message && (
-        <div className={`mb-6 p-4 rounded-md ${message.type === 'success' ? 'bg-green-50 dark:bg-green-900/20 text-green-800 dark:text-green-300 border border-green-200 dark:border-green-800' : 'bg-red-50 dark:bg-red-900/20 text-red-800 dark:text-red-300 border border-red-200 dark:border-red-800'}`}>
+        <div role="status" className={`mb-6 p-4 rounded-md border ${message.type === 'success' ? 'bg-positive-soft text-positive border-positive-border' : 'bg-breaking-soft text-breaking border-breaking-border'}`}>
           {message.text}
         </div>
       )}
 
-      <form onSubmit={handleSave} className="space-y-10 bg-white dark:bg-gray-900 p-6 sm:p-8 rounded-xl shadow-sm border border-gray-200 dark:border-gray-800">
+      <form onSubmit={handleSave} className="space-y-10 bg-surface p-6 sm:p-8 rounded-xl shadow-sm border border-border">
 
         {profile && (
           <section>
-            <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100 mb-4">Community Profile</h2>
+            <h2 className="text-xl font-semibold text-ink mb-4">Community Profile</h2>
             <div className="space-y-4 max-w-sm">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-charcoal mb-1">
                   Display Name
                 </label>
                 <input
@@ -173,17 +173,17 @@ export default function SettingsPage() {
                   minLength={3}
                   maxLength={30}
                   required
-                  className="block w-full px-3 py-2 border border-gray-300 dark:border-gray-700 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 dark:bg-gray-800 dark:text-gray-100 sm:text-sm"
+                  className="block w-full px-3 py-2 border border-border rounded-md shadow-sm bg-surface text-ink placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent sm:text-sm"
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                <label className="block text-sm font-medium text-charcoal mb-1">
                   Public ID
                 </label>
-                <div className="px-3 py-2 bg-gray-50 dark:bg-gray-800 text-gray-500 dark:text-gray-400 font-mono text-xs border border-gray-200 dark:border-gray-700 rounded-md">
+                <div className="px-3 py-2 bg-surface-subtle text-ink font-mono text-xs border border-border rounded-md">
                   {profile.public_id}
                 </div>
-                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                <p className="mt-1 text-xs text-slate">
                   This opaque ID is your permanent community identifier. Your internal identity is never exposed.
                 </p>
               </div>
@@ -191,55 +191,55 @@ export default function SettingsPage() {
           </section>
         )}
         <section>
-          <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100 mb-4">Preferred Topics</h2>
+          <h2 className="text-xl font-semibold text-ink mb-4">Preferred Topics</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {topics.map(t => (
-              <label key={t.slug} className="relative flex items-start p-4 cursor-pointer border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors focus-within:ring-2 focus-within:ring-indigo-500 dark:focus-within:ring-indigo-400">
+              <label key={t.slug} className="relative flex items-start p-4 cursor-pointer border border-border bg-surface rounded-lg hover:bg-surface-subtle transition-colors focus-within:ring-2 focus-within:ring-accent">
                 <div className="flex items-center h-5">
                   <input
                     type="checkbox"
-                    className="h-4 w-4 text-indigo-600 dark:text-indigo-500 border-gray-300 dark:border-gray-600 rounded focus:ring-0 outline-none"
+                    className="h-4 w-4 border border-border rounded focus:ring-0 outline-none"
                     checked={prefTopics.includes(t.slug)}
                     onChange={() => toggleTopic(t.slug)}
                   />
                 </div>
                 <div className="ml-3 text-sm">
-                  <span className="font-medium text-gray-900 dark:text-gray-200">{t.name}</span>
+                  <span className="font-medium text-ink">{t.name}</span>
                 </div>
               </label>
             ))}
-            {topics.length === 0 && <p className="text-gray-500 dark:text-gray-400 text-sm">No topics available.</p>}
+            {topics.length === 0 && <p className="text-slate text-sm">No topics available.</p>}
           </div>
         </section>
 
         <section>
-          <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100 mb-4">Preferred Sources</h2>
+          <h2 className="text-xl font-semibold text-ink mb-4">Preferred Sources</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {sources.map(s => (
-              <label key={s.id} className="relative flex items-start p-4 cursor-pointer border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors focus-within:ring-2 focus-within:ring-indigo-500 dark:focus-within:ring-indigo-400">
+              <label key={s.id} className="relative flex items-start p-4 cursor-pointer border border-border bg-surface rounded-lg hover:bg-surface-subtle transition-colors focus-within:ring-2 focus-within:ring-accent">
                 <div className="flex items-center h-5">
                   <input
                     type="checkbox"
-                    className="h-4 w-4 text-indigo-600 dark:text-indigo-500 border-gray-300 dark:border-gray-600 rounded focus:ring-0 outline-none"
+                    className="h-4 w-4 border border-border rounded focus:ring-0 outline-none"
                     checked={prefSources.includes(s.name)}
                     onChange={() => toggleSource(s.name)}
                   />
                 </div>
                 <div className="ml-3 text-sm">
-                  <span className="font-medium text-gray-900 dark:text-gray-200">{s.name}</span>
+                  <span className="font-medium text-ink">{s.name}</span>
                 </div>
               </label>
             ))}
-            {sources.length === 0 && <p className="text-gray-500 dark:text-gray-400 text-sm">No sources available.</p>}
+            {sources.length === 0 && <p className="text-slate text-sm">No sources available.</p>}
           </div>
         </section>
 
         <section>
-          <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100 mb-4">Digest Frequency</h2>
+          <h2 className="text-xl font-semibold text-ink mb-4">Digest Frequency</h2>
           <select
             value={digestFreq}
             onChange={e => setDigestFreq(e.target.value)}
-            className="mt-1 block w-full pl-3 pr-10 py-2.5 text-base border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:focus-visible:ring-indigo-400 sm:text-sm rounded-md"
+            className="mt-1 block w-full pl-3 pr-10 py-2.5 text-base border border-border bg-surface text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent sm:text-sm rounded-md"
           >
             <option value="realtime">Real-time (As it happens)</option>
             <option value="daily">Daily Digest</option>
@@ -248,12 +248,12 @@ export default function SettingsPage() {
           </select>
         </section>
 
-        <div className="pt-6 border-t border-gray-200 dark:border-gray-800">
+        <div className="pt-6 border-t border-divider">
           <div className="flex justify-end">
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex justify-center py-2.5 px-6 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-indigo-600 dark:bg-indigo-500 hover:bg-indigo-700 dark:hover:bg-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-indigo-500 dark:focus-visible:ring-offset-gray-950 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              className="inline-flex justify-center py-2.5 px-6 border border-accent-border shadow-sm text-sm font-medium rounded-md text-on-solid bg-accent-solid hover:bg-accent-solid-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-accent focus-visible:ring-offset-surface disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             >
               {saving ? 'Saving...' : 'Save Preferences'}
             </button>

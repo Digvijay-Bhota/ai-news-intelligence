@@ -29,7 +29,7 @@ function StoryField({
     variant === 'accent'
       ? 'border-l-2 border-accent pl-3.5'
       : variant === 'muted'
-        ? 'rounded-md border border-divider/80 bg-paper/75 px-3 py-2.5'
+        ? 'rounded-md border border-border bg-surface-subtle px-3 py-2.5'
         : '';
 
   const labelClass =
@@ -42,7 +42,7 @@ function StoryField({
       ? 'font-sans text-xs sm:text-sm leading-relaxed text-slate'
       : lead && variant === 'accent'
         ? 'font-serif text-[15px] sm:text-base leading-relaxed text-charcoal'
-        : 'font-sans text-sm leading-relaxed text-charcoal/90';
+        : 'font-sans text-sm leading-relaxed text-charcoal';
 
   return (
     <div className={wrapperClass}>
@@ -88,12 +88,12 @@ function BriefNotice({ story }: { story: BriefingStory }) {
 
   const toneClasses =
     notice.tone === 'failed'
-      ? 'border-amber-300/80 bg-amber-50/75 text-amber-950'
+      ? 'border-developing-border bg-developing-soft text-ink'
       : notice.tone === 'deferred'
-        ? 'border-amber-200/80 bg-paper/90 text-charcoal'
+        ? 'border-developing-border bg-surface-subtle text-charcoal'
         : notice.tone === 'generating'
-          ? 'border-accent/35 bg-accent/5 text-charcoal'
-          : 'border-divider bg-paper/75 text-slate';
+          ? 'border-accent-border bg-accent-soft text-ink'
+          : 'border-border bg-surface-subtle text-slate';
 
   const details: string[] = [];
   if (story.briefGeneratedAt) {
@@ -132,14 +132,14 @@ function StoryMetaRow({ story, lead, position }: { story: BriefingStory; lead: b
           )}
 
           {story.isCritical && (
-            <span className="inline-flex items-center gap-1 rounded border border-breaking/30 bg-breaking/10 px-1.5 py-0.5 font-bold uppercase tracking-wider text-red-700 dark:text-breaking">
+            <span className="inline-flex items-center gap-1 rounded border border-breaking-border bg-breaking-soft px-1.5 py-0.5 font-bold uppercase tracking-wider text-breaking">
               <span className="h-1.5 w-1.5 rounded-full bg-breaking" aria-hidden="true" />
               Critical
             </span>
           )}
 
           {story.isDeveloping && (
-            <span className="inline-flex items-center gap-1 rounded border border-developing/30 bg-developing/10 px-1.5 py-0.5 font-bold uppercase tracking-wider text-amber-800 dark:text-developing">
+            <span className="inline-flex items-center gap-1 rounded border border-developing-border bg-developing-soft px-1.5 py-0.5 font-bold uppercase tracking-wider text-developing">
               <span className="h-1.5 w-1.5 rounded-full bg-developing" aria-hidden="true" />
               Developing
             </span>
@@ -161,7 +161,7 @@ function StoryMetaRow({ story, lead, position }: { story: BriefingStory; lead: b
           {story.topics.map(t => (
             <span
               key={t}
-              className="rounded border border-divider bg-paper px-2 py-0.5 font-medium text-charcoal"
+              className="rounded border border-border bg-surface-subtle px-2 py-0.5 font-medium text-charcoal"
             >
               {t}
             </span>
@@ -197,7 +197,7 @@ function StoryCardFooter({
         </Link>
         {story.citationCount > 0 && (
           <>
-            <span className="text-divider" aria-hidden="true">·</span>
+            <span className="text-muted" aria-hidden="true">·</span>
             <Link
               href={`${href}#evidence-sources`}
               aria-label={`${plural(story.citationCount, 'citation')} for: ${story.title}`}
@@ -248,7 +248,7 @@ export function BriefingStoryCard({ story, lead = false, position }: { story: Br
     return (
       <article
         aria-labelledby={titleId}
-        className={`group flex flex-col overflow-hidden rounded-lg border border-divider ${cardAccentBorder} bg-surface transition-colors motion-reduce:transition-none hover:border-slate/75 focus-within:border-slate lg:grid lg:grid-cols-12 ${
+        className={`group flex flex-col overflow-hidden rounded-lg border border-border ${cardAccentBorder} bg-surface transition-colors motion-reduce:transition-none hover:border-ink focus-within:border-ink lg:grid lg:grid-cols-12 ${
           hasSidebarContent ? 'lg:grid-rows-[auto_1fr]' : ''
         }`}
       >
@@ -284,7 +284,7 @@ export function BriefingStoryCard({ story, lead = false, position }: { story: Br
             </Link>
           </HeadingTag>
 
-          <p className="max-w-[62ch] font-serif text-base leading-[1.65] text-charcoal/90 sm:text-lg">
+          <p className="max-w-[62ch] font-serif text-base leading-[1.65] text-charcoal sm:text-lg">
             {story.summary}
           </p>
 
@@ -335,7 +335,7 @@ export function BriefingStoryCard({ story, lead = false, position }: { story: Br
   return (
     <article
       aria-labelledby={titleId}
-      className={`group flex min-w-0 flex-col overflow-hidden rounded-lg border border-divider ${cardAccentBorder} bg-surface transition-colors motion-reduce:transition-none hover:border-slate/75 focus-within:border-slate`}
+      className={`group flex min-w-0 flex-col overflow-hidden rounded-lg border border-border ${cardAccentBorder} bg-surface transition-colors motion-reduce:transition-none hover:border-ink focus-within:border-ink`}
     >
       <StoryVisual
         seed={story.topics[0] ?? story.hash}
@@ -357,7 +357,7 @@ export function BriefingStoryCard({ story, lead = false, position }: { story: Br
           </Link>
         </HeadingTag>
 
-        <p className="mb-5 max-w-[60ch] font-sans text-sm leading-relaxed text-charcoal/85 line-clamp-3">
+        <p className="mb-5 max-w-[60ch] font-sans text-sm leading-relaxed text-charcoal line-clamp-3">
           {story.summary}
         </p>
 

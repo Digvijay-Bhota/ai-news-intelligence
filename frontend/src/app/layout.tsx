@@ -16,7 +16,7 @@ export const metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${inter.variable} ${lora.variable}`}>
-      <body className="min-h-screen bg-paper dark:bg-ink flex flex-col text-charcoal dark:text-gray-100 antialiased font-sans selection:bg-accent/20">
+      <body className="min-h-screen bg-paper flex flex-col text-charcoal antialiased font-sans selection:bg-accent/20">
         <UserArticlesProvider>
           <FollowsProvider>
             <Header />

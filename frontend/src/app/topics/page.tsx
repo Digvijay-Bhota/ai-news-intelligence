@@ -61,17 +61,17 @@ export default function TopicsPage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 mb-1">
-              <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-indigo-100 text-indigo-800 dark:bg-indigo-500/10 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-500/20 uppercase tracking-wide">
+              <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-accent-soft text-accent border border-accent-border uppercase tracking-wide">
                 Intelligence Directory
               </span>
-              <span className="text-xs text-gray-500 dark:text-gray-400 font-mono">
+              <span className="text-xs text-slate font-mono">
                 {topics.length} Tracked Topics
               </span>
             </div>
-            <h1 className="text-3xl font-extrabold text-gray-900 dark:text-gray-50 tracking-tight">
+            <h1 className="text-3xl font-extrabold text-ink tracking-tight">
               Topic Explorer
             </h1>
-            <p className="mt-1 text-base text-gray-600 dark:text-gray-400">
+            <p className="mt-1 text-base text-slate">
               Browse and discover news intelligence across automated semantic entity classifications.
             </p>
           </div>
@@ -86,12 +86,12 @@ export default function TopicsPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search topics (e.g., SpaceX, AI)..."
-                className="w-full px-3.5 py-2 text-sm rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full px-3.5 py-2 text-sm rounded-lg border border-border bg-surface text-ink placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent"
               />
               {search && (
                 <button
                   onClick={() => setSearch('')}
-                  className="absolute right-2.5 top-2.5 text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
+                  className="absolute right-2.5 top-2.5 text-xs text-slate hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
                   aria-label="Clear search"
                 >
                   ✕
@@ -104,25 +104,25 @@ export default function TopicsPage() {
 
       {loading ? (
         <div className="space-y-6">
-          <div className="h-12 bg-gray-100 dark:bg-gray-800 rounded-lg animate-pulse" />
+          <div className="h-12 bg-skeleton border border-divider rounded-lg animate-pulse" />
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
             {Array.from({ length: 16 }).map((_, i) => (
-              <div key={i} className="h-14 bg-gray-100 dark:bg-gray-800 rounded-lg animate-pulse" />
+              <div key={i} className="h-14 bg-skeleton border border-divider rounded-lg animate-pulse" />
             ))}
           </div>
         </div>
       ) : error ? (
-        <div className="p-12 text-center bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800">
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Failed to load topics</h3>
-          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Unable to retrieve topics at this time.</p>
+        <div role="alert" className="p-12 text-center bg-breaking-soft rounded-xl border border-breaking-border">
+          <h3 className="text-lg font-semibold text-ink">Failed to load topics</h3>
+          <p className="mt-1 text-sm text-charcoal">Unable to retrieve topics at this time.</p>
         </div>
       ) : filteredTopics.length === 0 ? (
-        <div className="p-12 text-center bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800">
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-gray-100">No topics match &ldquo;{search}&rdquo;</h3>
-          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Try searching for a different keyword.</p>
+        <div className="p-12 text-center bg-surface rounded-xl border border-border">
+          <h3 className="text-lg font-semibold text-ink">No topics match &ldquo;{search}&rdquo;</h3>
+          <p className="mt-1 text-sm text-slate">Try searching for a different keyword.</p>
           <button
             onClick={() => setSearch('')}
-            className="mt-4 px-3 py-1.5 text-sm font-medium rounded-md bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300"
+            className="mt-4 px-3 py-1.5 text-sm font-medium rounded-md bg-accent-soft text-accent border border-accent-border hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             Clear Search
           </button>
@@ -131,11 +131,11 @@ export default function TopicsPage() {
         <div className="space-y-8">
           {Object.entries(groupedTopics).map(([letter, items]) => (
             <section key={letter} aria-labelledby={`letter-${letter}`}>
-              <div className="flex items-center gap-3 mb-3 border-b border-gray-200 dark:border-gray-800 pb-1">
-                <h2 id={`letter-${letter}`} className="text-base font-bold text-indigo-600 dark:text-indigo-400 font-mono">
+              <div className="flex items-center gap-3 mb-3 border-b border-divider pb-1">
+                <h2 id={`letter-${letter}`} className="text-base font-bold text-accent font-mono">
                   {letter}
                 </h2>
-                <span className="text-xs text-gray-400 font-mono">
+                <span className="text-xs text-slate font-mono">
                   ({items.length})
                 </span>
               </div>
@@ -143,11 +143,11 @@ export default function TopicsPage() {
                 {items.map((topic) => (
                   <div
                     key={topic.id}
-                    className="group flex items-center justify-between p-2.5 rounded-lg bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 hover:border-indigo-400 dark:hover:border-indigo-500/50 hover:shadow-sm transition-all"
+                    className="group flex items-center justify-between p-2.5 rounded-lg bg-surface border border-border hover:border-accent-border hover:shadow-sm transition-all"
                   >
                     <Link
                       href={`/topics/${topic.slug}`}
-                      className="flex-1 font-medium text-sm text-gray-900 dark:text-gray-100 hover:text-indigo-600 dark:hover:text-indigo-400 truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded mr-2"
+                      className="flex-1 font-medium text-sm text-ink hover:text-accent truncate focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded mr-2"
                     >
                       {topic.name}
                     </Link>

@@ -16,20 +16,20 @@ interface ClaimComparisonCardProps {
 
 function ClaimStatusBadge({ status }: { status: string }) {
   const norm = status.toLowerCase();
-  let classes = 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300 border-gray-200 dark:border-gray-700';
+  let classes = 'bg-surface-subtle text-charcoal border-border';
   let label = status;
 
   if (norm === 'consensus') {
-    classes = 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/20';
+    classes = 'bg-positive-soft text-positive border-positive-border';
     label = 'Newsroom Consensus';
   } else if (norm === 'disputed') {
-    classes = 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300 border-rose-200 dark:border-rose-500/20';
+    classes = 'bg-breaking-soft text-breaking border-breaking-border';
     label = 'Conflicting Coverage';
   } else if (norm === 'evolving') {
-    classes = 'bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300 border-blue-200 dark:border-blue-500/20';
+    classes = 'bg-accent-soft text-accent border-accent-border';
     label = 'Rapidly Evolving';
   } else if (norm === 'unconfirmed') {
-    classes = 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300 border-amber-200 dark:border-amber-500/20';
+    classes = 'bg-developing-soft text-developing border-developing-border';
     label = 'Single-Source / Unconfirmed';
   }
 
@@ -54,20 +54,20 @@ export function ClaimComparisonCard({
     return (
       <section
         aria-label="Cross-Source Claim Intelligence"
-        className="mb-8 p-6 bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 shadow-sm"
+        className="mb-8 p-6 bg-surface rounded-xl border border-border shadow-sm"
       >
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-purple-400" aria-hidden="true" />
-            <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100">
+            <span className="w-2 h-2 rounded-full bg-synthesis" aria-hidden="true" />
+            <h2 className="text-lg font-bold text-ink">
               Cross-Source Intelligence
             </h2>
           </div>
-          <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400 border border-gray-200 dark:border-gray-700 uppercase">
+          <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-surface-subtle text-slate border border-border uppercase">
             Awaiting Multi-Source Depth
           </span>
         </div>
-        <p className="text-sm text-gray-600 dark:text-gray-400 leading-relaxed">
+        <p className="text-sm text-slate leading-relaxed">
           Cross-source claim comparison activates when multiple independent newsrooms report on this story. As additional sources cover this event, reporting consensus and contradictions will be analyzed automatically.
         </p>
       </section>
@@ -81,24 +81,24 @@ export function ClaimComparisonCard({
   return (
     <section
       aria-label="Cross-Source Claim Intelligence"
-      className="mb-8 p-6 bg-white dark:bg-gray-900 rounded-xl border border-purple-200 dark:border-purple-500/30 shadow-sm"
+      className="mb-8 p-6 bg-surface rounded-xl border border-synthesis-border shadow-sm"
     >
       {/* ── Header ── */}
       <div className="flex items-start justify-between gap-3 mb-5">
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <span className="w-2 h-2 rounded-full bg-purple-600 dark:bg-purple-400" aria-hidden="true" />
-            <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100">
+            <span className="w-2 h-2 rounded-full bg-synthesis" aria-hidden="true" />
+            <h2 className="text-lg font-bold text-ink">
               Cross-Source Intelligence — Consensus & Conflict
             </h2>
           </div>
-          <p className="text-xs text-gray-500 dark:text-gray-400 font-mono">
+          <p className="text-xs text-slate font-mono">
             {claim_comparisons.length} discrete factual claims analyzed
             {consensusCount > 0 && ` · ${consensusCount} consensus`}
             {disputedCount > 0 && ` · ${disputedCount} disputed`}
           </p>
         </div>
-        <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-purple-50 text-purple-700 dark:bg-purple-500/10 dark:text-purple-300 border border-purple-200 dark:border-purple-500/20 uppercase tracking-wide">
+        <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-synthesis-soft text-synthesis border border-synthesis-border uppercase tracking-wide">
           Multi-Source Matrix
         </span>
       </div>
@@ -108,10 +108,10 @@ export function ClaimComparisonCard({
         {claim_comparisons.map((item, i) => (
           <div
             key={i}
-            className="p-4 rounded-lg bg-gray-50 dark:bg-gray-850 border border-gray-200 dark:border-gray-800"
+            className="p-4 rounded-lg bg-surface-subtle border border-border"
           >
             <div className="flex items-start justify-between gap-3 mb-3">
-              <h3 className="text-sm font-bold text-gray-900 dark:text-gray-100 leading-snug flex-1">
+              <h3 className="text-sm font-bold text-ink leading-snug flex-1">
                 {item.claim}
               </h3>
               <div className="shrink-0">
@@ -120,14 +120,14 @@ export function ClaimComparisonCard({
             </div>
 
             {/* Reporting Outlets */}
-            <div className="space-y-2 pt-2 border-t border-gray-200 dark:border-gray-800">
+            <div className="space-y-2 pt-2 border-t border-divider">
               {item.sources.map((src, s) => (
                 <div key={s} className="text-xs flex items-start gap-2.5">
-                  <span className="font-bold text-gray-800 dark:text-gray-200 shrink-0 w-28 truncate pt-0.5">
+                  <span className="font-bold text-ink shrink-0 w-28 truncate pt-0.5">
                     {src.source_name}:
                   </span>
                   <div className="flex-1 min-w-0">
-                    <p className="text-gray-600 dark:text-gray-400 leading-relaxed">
+                    <p className="text-charcoal leading-relaxed">
                       {src.position}
                     </p>
                     {src.article_ids && src.article_ids.length > 0 && (
@@ -140,12 +140,12 @@ export function ClaimComparisonCard({
                               href={article.url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="text-[10px] text-indigo-600 dark:text-indigo-400 hover:underline font-mono truncate max-w-xs"
+                              className="text-[10px] text-accent hover:underline font-mono truncate max-w-xs rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                             >
                               ↗ {article.title}
                             </a>
                           ) : (
-                            <span key={aId} className="text-[10px] text-gray-400 font-mono">
+                            <span key={aId} className="text-[10px] text-slate font-mono">
                               Article #{aId}
                             </span>
                           );

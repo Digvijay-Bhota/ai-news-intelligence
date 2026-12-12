@@ -72,11 +72,11 @@ export function FeedFilters() {
   const hasFilters = currentQ || currentTopic || currentSource;
 
   return (
-    <div className="bg-white p-4 rounded-lg shadow-sm border border-gray-200 mb-6 flex flex-col md:flex-row gap-4">
+    <div className="bg-surface p-4 rounded-lg shadow-sm border border-border mb-6 flex flex-col md:flex-row gap-4">
       <div className="flex-grow relative">
         <label htmlFor="search" className="sr-only">Search</label>
         <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-          <svg role="presentation" className="h-5 w-5 text-gray-400" aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <svg role="presentation" className="h-5 w-5 text-slate" aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
           </svg>
         </div>
@@ -86,12 +86,12 @@ export function FeedFilters() {
           value={localQ}
           onChange={handleSearchChange}
           placeholder="Search articles..."
-          className="block w-full pl-10 pr-10 py-2 border border-gray-300 rounded-md leading-5 bg-white placeholder-gray-500 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
+          className="block w-full pl-10 pr-10 py-2 border border-border rounded-md leading-5 bg-surface text-ink placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent sm:text-sm"
         />
         {localQ && (
           <button
             onClick={handleClearSearch}
-            className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-500"
+            className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
             aria-label="Clear search"
           >
             <svg role="presentation" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
@@ -105,7 +105,7 @@ export function FeedFilters() {
         <select
           value={currentTopic}
           onChange={(e) => updateFilters('topic', e.target.value)}
-          className="block w-full md:w-48 pl-3 pr-10 py-2 text-base border border-gray-300 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm rounded-md"
+          className="block w-full md:w-48 pl-3 pr-10 py-2 text-base border border-border bg-surface text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent sm:text-sm rounded-md"
           aria-label="Filter by Topic"
         >
           <option value="">All Topics</option>
@@ -117,7 +117,7 @@ export function FeedFilters() {
         <select
           value={currentSource}
           onChange={(e) => updateFilters('source_id', e.target.value)}
-          className="block w-full md:w-48 pl-3 pr-10 py-2 text-base border border-gray-300 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm rounded-md"
+          className="block w-full md:w-48 pl-3 pr-10 py-2 text-base border border-border bg-surface text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent sm:text-sm rounded-md"
           aria-label="Filter by Source"
         >
           <option value="">All Sources</option>
@@ -131,7 +131,7 @@ export function FeedFilters() {
         <div className="flex items-center">
           <button
             onClick={() => router.push(pathname)}
-            className="text-sm text-indigo-600 hover:text-indigo-900 font-medium whitespace-nowrap"
+            className="text-sm text-accent hover:underline font-medium whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
           >
             Clear All
           </button>
