@@ -58,6 +58,8 @@ export interface Source {
   base_url: string;
   source_type: string;
   active: number;
+  /** Unix seconds of the last successful feed fetch, or null if never. */
+  last_fetched_at?: number | null;
 }
 
 export interface FeedResponse {

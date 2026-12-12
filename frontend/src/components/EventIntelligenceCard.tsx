@@ -150,7 +150,13 @@ export function EventIntelligenceCard({
         </div>
 
         <div className="flex items-center gap-2 text-xs text-slate whitespace-nowrap">
-          <span>{articleLabel(item.articleCount)}</span>
+          <Link
+            href={`${eventHref}#source-material`}
+            aria-label={`Original articles for: ${item.title}`}
+            className="rounded hover:text-ink hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            {articleLabel(item.articleCount)}
+          </Link>
           <span className="text-muted" aria-hidden="true">·</span>
           {item.lastUpdatedAt !== null ? (
             <time dateTime={new Date(item.lastUpdatedAt * 1000).toISOString()}>

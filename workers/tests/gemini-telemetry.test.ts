@@ -632,7 +632,8 @@ describe('Gemini attempt telemetry (local D1)', () => {
       const waits: Promise<unknown>[] = [];
       const ctx = { waitUntil: (p: Promise<unknown>) => waits.push(p), passThroughOnException: () => {} } as unknown as ExecutionContext;
       const res = await worker.fetch(new Request('http://localhost/api/v1/health'), httpEnv, ctx);
-      expect(res.status).toBe(200);
+      // No completed pipeline run in this database, so health answers 503 degraded.
+      expect(res.status).toBe(503);
       await Promise.all(waits);
       expect(counted.log.filter((q) => q.kind === 'batch' || q.sql.includes('gemini_attempts'))).toHaveLength(0);
     });

@@ -5,9 +5,14 @@ import { Header } from '../components/Header';
 import { UserArticlesProvider } from '../lib/userArticlesContext';
 import { FollowsProvider } from '../lib/followsContext';
 import { Inter, Lora } from 'next/font/google';
+import Link from 'next/link';
+import { ISSUES_URL } from '../lib/site';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-sans', display: 'swap' });
 const lora = Lora({ subsets: ['latin'], variable: '--font-serif', display: 'swap' });
+
+const footerLink =
+  'hover:text-ink hover:underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent';
 
 export const metadata = {
   metadataBase: new URL(SITE_URL),
@@ -38,6 +43,19 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <div className="mb-4 sm:mb-0 font-sans tracking-wide uppercase text-xs font-semibold">
               &copy; {new Date().getFullYear()} Intelligence Platform
             </div>
+            <nav aria-label="Site information">
+              <ul className="flex flex-wrap justify-center gap-x-5 gap-y-2 font-sans text-xs">
+                <li><Link href="/about" className={footerLink}>About</Link></li>
+                <li><Link href="/sources" className={footerLink}>Sources</Link></li>
+                <li><Link href="/privacy" className={footerLink}>Privacy</Link></li>
+                <li><Link href="/terms" className={footerLink}>Terms</Link></li>
+                <li>
+                  <a href={ISSUES_URL} target="_blank" rel="noopener noreferrer" className={footerLink}>
+                    Contact and takedown
+                  </a>
+                </li>
+              </ul>
+            </nav>
           </div>
         </footer>
       </body>
