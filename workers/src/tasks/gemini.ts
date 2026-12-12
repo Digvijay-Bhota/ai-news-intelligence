@@ -7,6 +7,7 @@ import { geminiErrorFromResponse, geminiNetworkError, GeminiOutputValidationErro
 import { startGeminiRequestCapture } from './gemini-telemetry';
 import { DEFAULT_ROUTES, type AllowedModel } from './model-router';
 import { formatSandboxedArticleCollection, PROMPT_SANDBOX_SECURITY_RULES } from './prompt-sandbox';
+import { noteExternalSubrequest } from './run-budget';
 
 /**
  * Sends one generateContent request and returns the candidate text. Non-OK
@@ -24,6 +25,7 @@ export async function requestGeminiText(env: Pick<Env, 'GEMINI_API_KEY'>, model:
   try {
     let response: Response;
     try {
+      noteExternalSubrequest();
       response = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

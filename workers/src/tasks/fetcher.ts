@@ -8,6 +8,7 @@ import { generateArticleHash } from './normalization';
 import { extractArticleImageFields } from '../utils/article-image';
 import { decodeHtmlEntities } from '../utils/html-entities';
 import { CDATA_PATTERN, parseAttributes, xmlTextContent } from '../utils/image-extraction';
+import { noteExternalSubrequest } from './run-budget';
 
 /** external_id and hash inputs exactly as the parser stored them before XML entity decoding. */
 export interface LegacyArticleIdentity {
@@ -44,11 +45,26 @@ export function hasFeedUrl(source: Pick<Source, 'feed_url'>): source is Pick<Sou
 export interface IngestResult {
   /** Items parsed from the feed (after collapsing repeated guids). */
   parsed: number;
-  /** Items stored as new articles; the rest were already known. */
+  /** Items stored as new articles; the rest were already known or held back. */
   inserted: number;
+  /**
+   * New items not stored in this run because the source reached
+   * MAX_NEW_ARTICLES_PER_SOURCE_PER_RUN. The feed still lists them, so a later
+   * run stores them.
+   */
+  held_back: number;
   /** Newest parseable publication time among the parsed items, or null. */
   newest_published_at: number | null;
 }
+
+/**
+ * At most this many new articles are stored per source in one run. A source
+ * added with a full feed (or a feed that suddenly lists a long backlog) is
+ * stored over several hourly runs instead of one, which bounds the D1 writes
+ * and the processing backlog a single run can create. Items are taken in
+ * feed order, which is newest first for the feeds in use.
+ */
+export const MAX_NEW_ARTICLES_PER_SOURCE_PER_RUN = 15;
 
 /** A feed request (response and body) still pending after this long counts as a failed fetch. */
 export const SOURCE_FETCH_TIMEOUT_MS = 20_000;
@@ -66,10 +82,12 @@ export interface FetchAndIngestOptions {
   timing?: FetchTiming;
   /** Overrides SOURCE_FETCH_TIMEOUT_MS (tests). */
   timeoutMs?: number;
+  /** Overrides MAX_NEW_ARTICLES_PER_SOURCE_PER_RUN (tests). */
+  maxNewArticles?: number;
 }
 
 export async function fetchAndIngest(env: Env, source: Source, options: FetchAndIngestOptions = {}): Promise<IngestResult> {
-  if (!hasFeedUrl(source)) return { parsed: 0, inserted: 0, newest_published_at: null };
+  if (!hasFeedUrl(source)) return { parsed: 0, inserted: 0, held_back: 0, newest_published_at: null };
 
   const text = await fetchFeedText(source.feed_url, options);
   const articles = parseRss(text);
@@ -87,9 +105,23 @@ export async function fetchAndIngest(env: Env, source: Source, options: FetchAnd
   }
   const lookup = hasBatchedDedupLookups(db) ? await batchedDedupLookup(db, items) : perItemDedupLookup(db);
 
+  const cap = Math.max(0, options.maxNewArticles ?? MAX_NEW_ARTICLES_PER_SOURCE_PER_RUN);
+  let heldBack = 0;
+  // New items past the cap are not stored; these keys stop a repeated item being counted twice.
+  const heldBackKeys = new Set<string>();
+
+  // Items are checked and stored in feed order, as before; feeds list the newest first.
   for (const item of items) {
     const { article, hash } = item;
     if (await isKnownArticle(lookup, item)) continue;
+    if (ingested >= cap) {
+      const hashKey = `h:${hash}`;
+      const idKey = `e:${article.external_id}`;
+      if (!heldBackKeys.has(hashKey) && !heldBackKeys.has(idKey)) heldBack++;
+      heldBackKeys.add(hashKey);
+      heldBackKeys.add(idKey);
+      continue;
+    }
 
     // Never throws: no eligible image (or any extraction error) means null fields.
     const image = extractArticleImageFields(article.raw_content, source.name);
@@ -117,6 +149,7 @@ export async function fetchAndIngest(env: Env, source: Source, options: FetchAnd
   return {
     parsed: articles.length,
     inserted: ingested,
+    held_back: heldBack,
     newest_published_at: published.length > 0 ? Math.max(...published) : null,
   };
 }
@@ -164,7 +197,10 @@ async function fetchFeedText(url: string, options: FetchAndIngestOptions): Promi
   const timeoutMs = options.timeoutMs ?? SOURCE_FETCH_TIMEOUT_MS;
   const started = Date.now();
   const request = (async () => {
+    noteExternalSubrequest();
     const response = await fetch(url);
+    // Each redirect hop is a subrequest too; at least one happened if the response says so.
+    if (response.redirected) noteExternalSubrequest();
     if (!response.ok) {
       throw new Error(`Failed to fetch ${url}: ${response.statusText}`);
     }
