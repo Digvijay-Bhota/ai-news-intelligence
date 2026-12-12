@@ -1,5 +1,6 @@
 /**
- * Pure, single-pass HTML entity decoder for plain-text feed fields (title, summary).
+ * Pure, single-pass HTML entity decoder and tag stripper for plain-text feed
+ * fields (title, summary).
  *
  * Unknown, malformed, and out-of-range/control numeric entities are preserved verbatim
  * so plain text (e.g. "AT&T", "&foo;") is never corrupted and double-encoded text
@@ -151,16 +152,47 @@ export function decodeHtmlEntities(value: string): string {
   );
 }
 
+const SCRIPT_STYLE_PATTERN = /<(script|style)(?=[\s/>])[^>]*>[\s\S]*?<\/\1\s*>/gi;
+const COMMENT_PATTERN = /<!--[\s\S]*?-->/g;
+const BLOCK_OR_MEDIA_TAG_PATTERN =
+  /^<\/?(?:address|article|aside|blockquote|br|caption|dd|details|dialog|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hgroup|hr|iframe|img|li|main|nav|ol|p|pre|section|summary|table|tbody|td|tfoot|th|thead|tr|ul)(?=[\s/>])/i;
+const HTML_TAG_PATTERN = /<[a-zA-Z/!][^>]*>/g;
+
 /**
- * Decode HTML entities in plain-text article fields (`title` and `summary`) once
- * at the API response serialization boundary without mutating the input row or
- * touching URLs, IDs, `raw_content`, or any other keys.
+ * Remove `<script>`/`<style>` contents, comments, and well-formed HTML tags
+ * (`<[a-zA-Z/!][^>]*>`), collapse whitespace, and trim without decoding entities.
+ * Plain `<` comparisons such as `"a < b"` stay unchanged.
+ */
+export function stripHtmlTags(value: string): string {
+  if (!value) return value;
+  let cleaned = value;
+  if (cleaned.includes('<')) {
+    cleaned = cleaned
+      .replace(SCRIPT_STYLE_PATTERN, ' ')
+      .replace(COMMENT_PATTERN, '')
+      .replace(HTML_TAG_PATTERN, (tag) => (BLOCK_OR_MEDIA_TAG_PATTERN.test(tag) ? ' ' : ''));
+  }
+  return cleaned.replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Decode common HTML entities once, then drop `<script>`/`<style>` contents and
+ * well-formed HTML tags, collapse whitespace, and trim. Never decodes twice.
+ */
+export function stripHtml(value: string): string {
+  return stripHtmlTags(decodeHtmlEntities(value));
+}
+
+/**
+ * Decode HTML entities and strip HTML tags in plain-text article fields (`title`
+ * and `summary`) once at the API response serialization boundary without mutating
+ * the input row or touching URLs, IDs, `raw_content`, or any other keys.
  */
 export function decodeArticleTextFields<T extends { title: string; summary?: string | null }>(
   article: T,
 ): T {
-  const title = typeof article.title === 'string' ? decodeHtmlEntities(article.title) : article.title;
-  const summary = typeof article.summary === 'string' ? decodeHtmlEntities(article.summary) : article.summary;
+  const title = typeof article.title === 'string' ? stripHtml(article.title) : article.title;
+  const summary = typeof article.summary === 'string' ? stripHtml(article.summary) : article.summary;
 
   if (title === article.title && summary === article.summary) {
     return article;

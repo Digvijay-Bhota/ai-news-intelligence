@@ -6,7 +6,7 @@ import type { Env, Source } from '../types';
 import { createDbClient, type DbClient } from '../db/client';
 import { generateArticleHash } from './normalization';
 import { extractArticleImageFields } from '../utils/article-image';
-import { decodeHtmlEntities } from '../utils/html-entities';
+import { decodeHtmlEntities, stripHtmlTags } from '../utils/html-entities';
 import { CDATA_PATTERN, parseAttributes, xmlTextContent } from '../utils/image-extraction';
 import { noteExternalSubrequest } from './run-budget';
 
@@ -307,8 +307,8 @@ async function batchedDedupLookup(db: BatchDedupClient, items: DedupItem[]): Pro
  * Extracts: title, link, description/summary, pubDate/published
  *
  * Plain-text fields (title, summary) decode common HTML entities once per segment
- * (both XML text and CDATA); Atom type="xhtml", links, guids and raw_content keep
- * XML-level behavior unchanged.
+ * (both XML text and CDATA) and strip HTML tags; Atom type="xhtml", links, guids
+ * and raw_content keep XML-level behavior unchanged.
  */
 export function parseRss(xml: string): IngestedArticle[] {
   const articles: IngestedArticle[] = [];
@@ -367,7 +367,7 @@ function plainXmlTextContent(raw: string): string {
     text += decodeHtmlEntities(raw.slice(last, match.index)) + decodeHtmlEntities(match[1]);
     last = match.index! + match[0].length;
   }
-  return text + decodeHtmlEntities(raw.slice(last));
+  return stripHtmlTags(text + decodeHtmlEntities(raw.slice(last)));
 }
 
 function extractElementText(

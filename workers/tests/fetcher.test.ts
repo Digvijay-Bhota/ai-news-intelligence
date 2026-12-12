@@ -126,24 +126,24 @@ const atomEntry = (inner: string) => `<feed xmlns="http://www.w3.org/2005/Atom">
 const LINK = '<link>https://news.example.test/a</link>';
 
 describe('parseRss XML text decoding', () => {
-  it('decodes RSS title, summary and guid entities exactly once', () => {
+  it('decodes RSS title, summary and guid entities exactly once and strips tags', () => {
     const [a] = parseRss(rssItem(`<title>AT&amp;T &lt;rocks&gt; &quot;q&quot; &apos;a&apos;</title>${LINK}`
       + '<description>R&amp;D &amp;amp; more</description><guid>id?a=1&amp;b=2</guid>'));
-    expect(a.title).toBe(`AT&T <rocks> "q" 'a'`);
+    expect(a.title).toBe(`AT&T "q" 'a'`);
     expect(a.summary).toBe('R&D &amp; more');
     expect(a.external_id).toBe('id?a=1&b=2');
   });
 
-  it('decodes Atom title and summary entities', () => {
+  it('decodes Atom title and summary entities and strips tags', () => {
     const [a] = parseRss(atomEntry('<title type="text">Q&amp;A: models</title><link href="https://news.example.test/a"/>'
       + '<summary type="html">&lt;p&gt;Fish &amp;amp; chips&lt;/p&gt;</summary><id>urn:a</id>'));
     expect(a.title).toBe('Q&A: models');
-    expect(a.summary).toBe('<p>Fish &amp; chips</p>');
+    expect(a.summary).toBe('Fish &amp; chips');
   });
 
   it('decodes the numeric and common HTML entities the plain-text decoder supports and preserves others', () => {
     const [a] = parseRss(rssItem(`<title>Caf&#233; &#xE9; &#x1F600; &#x110000; &nbsp; &rsquo; &ndash; &hellip; &bogus;</title>${LINK}`));
-    expect(a.title).toBe('Café é 😀 &#x110000;   ’ – … &bogus;');
+    expect(a.title).toBe('Café é 😀 &#x110000; ’ – … &bogus;');
   });
 
   it('decodes double-encoded entities by one level only', () => {
@@ -158,23 +158,51 @@ describe('parseRss XML text decoding', () => {
       + '<guid><![CDATA[id?a=1&amp;b=2]]></guid>'
       + '<description><![CDATA[<p>Line 1\nLine &amp; 2 &#8211; &hellip;</p>]]></description>'
     ));
-    expect(a.title).toBe('A & B & <b>C</b> ’');
-    expect(a.summary).toBe('<p>Line 1\nLine & 2 – …</p>');
+    expect(a.title).toBe('A & B & C ’');
+    expect(a.summary).toBe('Line 1 Line & 2 – …');
     expect(a.url).toBe('https://news.example.test/a?x=1&amp;y=2');
     expect(a.external_id).toBe('id?a=1&amp;b=2');
     const [multi] = parseRss(rssItem(`<title><![CDATA[Multi\nline title]]></title>${LINK}`));
-    expect(multi.title).toBe('Multi\nline title');
+    expect(multi.title).toBe('Multi line title');
   });
 
-  it('decodes escaped HTML XML-level once and CDATA HTML entities once without touching raw_content', () => {
+  it('decodes escaped HTML XML-level once, strips tags, and decodes CDATA entities once without touching raw_content', () => {
     const rawXml = rssItem(`<title><![CDATA[OpenAI&#8217;s &amp; Apple&#8217;s deal &ndash; update]]></title>${LINK}<description>&lt;p&gt;Fish &amp;amp; chips&lt;/p&gt;</description>`);
     const [escaped] = parseRss(rawXml);
     const [cdata] = parseRss(rssItem(`<title>T</title>${LINK}<description><![CDATA[<p>Fish &amp; chips</p>]]></description>`));
     expect(escaped.title).toBe('OpenAI’s & Apple’s deal – update');
-    expect(escaped.summary).toBe('<p>Fish &amp; chips</p>');
+    expect(escaped.summary).toBe('Fish &amp; chips');
     expect(escaped.raw_content).toContain('&ndash;');
     expect(escaped.raw_content).toContain('&#8217;');
-    expect(cdata.summary).toBe('<p>Fish & chips</p>');
+    expect(cdata.summary).toBe('Fish & chips');
+  });
+
+  it('strips escaped img, CDATA html, nested tags, and script/style while keeping "a < b", entities, empty-after-strip, and plain titles intact', () => {
+    const [escapedImg] = parseRss(rssItem(
+      `<title>Plain &amp; unchanged&#8217;s title</title>${LINK}`
+      + '<description>&lt;img src=&quot;https://cdn.example.test/hero.jpg&quot;&gt;&lt;p&gt;Summary &amp;amp; text&lt;/p&gt;</description>',
+    ));
+    expect(escapedImg.title).toBe('Plain & unchanged’s title');
+    expect(escapedImg.summary).toBe('Summary &amp; text');
+
+    const [cdataNested] = parseRss(rssItem(
+      `<title>Why a &lt; b matters</title>${LINK}`
+      + '<description><![CDATA[<div><style>.x{color:red}</style><p><b>Nested</b> &amp; <i>clean</i></p><script>alert(1)</script></div>]]></description>',
+    ));
+    expect(cdataNested.title).toBe('Why a < b matters');
+    expect(cdataNested.summary).toBe('Nested & clean');
+
+    const [emptyAfterStrip] = parseRss(rssItem(
+      `<title>Keep title intact</title>${LINK}`
+      + '<description>&lt;img src=&quot;https://cdn.example.test/only.jpg&quot;&gt;</description>',
+    ));
+    expect(emptyAfterStrip.title).toBe('Keep title intact');
+    expect(emptyAfterStrip.summary).toBeNull();
+
+    const [doubleEncoded] = parseRss(rssItem(
+      `<title>T</title>${LINK}<description>&amp;lt;img src=&quot;x&quot;&amp;gt;</description>`,
+    ));
+    expect(doubleEncoded.summary).toBe('&lt;img src="x"&gt;');
   });
 
   it('keeps Atom xhtml content as markup instead of decoding it', () => {

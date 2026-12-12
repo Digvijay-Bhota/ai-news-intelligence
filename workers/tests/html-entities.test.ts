@@ -3,6 +3,7 @@ import {
   decodeArticleTextFields,
   decodeHtmlEntities,
   HTML_NAMED_ENTITIES,
+  stripHtml,
 } from '../src/utils/html-entities';
 
 describe('decodeHtmlEntities', () => {
@@ -135,5 +136,62 @@ describe('decodeArticleTextFields', () => {
     const decodedMissing = decodeArticleTextFields(missingSummary);
     expect(decodedMissing).toEqual({ id: 5, title: 'Tech&News' });
     expect('summary' in decodedMissing).toBe(false);
+  });
+
+  it('strips HTML tags from summary and title while preserving plain titles and returning empty string when empty-after-strip', () => {
+    const row = {
+      id: 6,
+      title: 'Plain title with a < b comparison',
+      summary: '&lt;img src=&quot;https://evil.test/x.jpg&quot;&gt;&lt;p&gt;Clean &lt;b&gt;summary&lt;/b&gt; &#8217;26&lt;/p&gt;&lt;script&gt;alert(1)&lt;/script&gt;',
+      url: 'https://example.test/6',
+      raw_content: '<item><description>&lt;img src="https://evil.test/x.jpg"&gt;</description></item>',
+    };
+    expect(decodeArticleTextFields(row)).toEqual({
+      id: 6,
+      title: 'Plain title with a < b comparison',
+      summary: 'Clean summary ’26',
+      url: 'https://example.test/6',
+      raw_content: '<item><description>&lt;img src="https://evil.test/x.jpg"&gt;</description></item>',
+    });
+
+    expect(decodeArticleTextFields({ id: 7, title: 'Keep title', summary: '<img src="https://evil.test/only.jpg">' })).toEqual({
+      id: 7,
+      title: 'Keep title',
+      summary: '',
+    });
+  });
+});
+
+describe('stripHtml', () => {
+  it('strips escaped img tags and nested markup while decoding entities once', () => {
+    expect(stripHtml('&lt;img src=&quot;https://cdn.example.test/a.jpg&quot; alt=&quot;pic&quot;&gt;Lead summary &amp; more'))
+      .toBe('Lead summary & more');
+    expect(stripHtml('<div><p><b><i>Nested</i></b> tags</p><p>Second line</p></div>'))
+      .toBe('Nested tags Second line');
+    expect(stripHtml('<p>See <a href="https://example.test">the report</a>.</p>'))
+      .toBe('See the report.');
+  });
+
+  it('drops script and style element contents (both raw and escaped)', () => {
+    expect(stripHtml('Before<script type="text/javascript">alert("xss")</script>After'))
+      .toBe('Before After');
+    expect(stripHtml('Before<style>.a > .b { color: red; }</style>After'))
+      .toBe('Before After');
+    expect(stripHtml('&lt;script&gt;evil()&lt;/script&gt;&lt;style&gt;body{}&lt;/style&gt;Clean'))
+      .toBe('Clean');
+  });
+
+  it('keeps plain comparisons like "a < b" unchanged and never decodes twice', () => {
+    expect(stripHtml('a < b')).toBe('a < b');
+    expect(stripHtml('a &lt; b')).toBe('a < b');
+    expect(stripHtml('x < 5 and y > 3')).toBe('x < 5 and y > 3');
+    expect(stripHtml('&amp;lt;img src=&quot;x&quot;&amp;gt;')).toBe('&lt;img src="x"&gt;');
+  });
+
+  it('collapses whitespace, trims, returns empty when empty-after-strip, and keeps plain titles unchanged', () => {
+    expect(stripHtml('  <p>Hello\n\t   world</p>  ')).toBe('Hello world');
+    expect(stripHtml('<img src="https://cdn.example.test/a.jpg">')).toBe('');
+    expect(stripHtml('&lt;div&gt;&lt;script&gt;x()&lt;/script&gt;&lt;/div&gt;')).toBe('');
+    expect(stripHtml('OpenAI’s & Apple’s deal')).toBe('OpenAI’s & Apple’s deal');
   });
 });
