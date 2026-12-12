@@ -42,3 +42,11 @@ Cloudflare-based AI news product. Architecture: `README.md`. Production releases
 - Run focused tests first, then the suites above. Report the `Test Files` / `Tests` summary
   lines, not full logs.
 - Keep verification to what the change needs; do not repeat checks without new evidence.
+
+## Agent working rules
+1. Read only the files the task names or that they directly import. Search with targeted queries; never open whole folders. Never read lock files, build output, logs or screenshots unless the task needs them. If more context is needed, open one file at a time and say why.
+2. One task = one PR on a fresh branch from latest origin/main. Fresh session per task.
+3. Local tests: only the relevant test files with npx vitest run --maxWorkers=1 <file>, plus typecheck. CI does the full suites.
+4. Verification = check once, report, stop. No polling or sleeping inside a session; when a verdict or CI is needed, end the session with a one-line status instead.
+5. Reports to the user: 15 lines max.
+6. Default model Sonnet; Opus only if the prompt says so or a failure stays unclear after one retry.
