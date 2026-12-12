@@ -26,7 +26,7 @@ describe('Orchestrator', () => {
       recoverStaleProcessingArticles: vi.fn(),
     };
     vi.spyOn(dbClientModule, 'createDbClient').mockReturnValue(mockDbClient as any);
-    const fetchSpy = vi.spyOn(fetcherModule, 'fetchAndIngest').mockResolvedValue({ parsed: 1, inserted: 1, newest_published_at: null });
+    const fetchSpy = vi.spyOn(fetcherModule, 'fetchAndIngest').mockResolvedValue({ parsed: 1, inserted: 1, held_back: 0, newest_published_at: null });
     const processSpy = vi.spyOn(processorModule, 'processArticle').mockResolvedValue(undefined);
 
     await runPipeline(env);
@@ -568,14 +568,14 @@ describe('Orchestrator', () => {
       });
       vi.spyOn(dbClientModule, 'createDbClient').mockReturnValue(db as any);
       vi.spyOn(fetcherModule, 'fetchAndIngest')
-        .mockResolvedValueOnce({ parsed: 5, inserted: 2, newest_published_at: 1700000000 })
+        .mockResolvedValueOnce({ parsed: 5, inserted: 2, held_back: 0, newest_published_at: 1700000000 })
         .mockRejectedValueOnce(new Error('Fetch fail'));
 
       await runPipeline(env);
 
       expect(persistedSummary(db).sources).toEqual([
-        { id: 1, name: 'Up', outcome: 'healthy', parsed: 5, inserted: 2, newest_published_at: 1700000000, error: null },
-        { id: 2, name: 'Down', outcome: 'down', parsed: null, inserted: null, newest_published_at: null, error: 'Fetch fail' },
+        { id: 1, name: 'Up', outcome: 'healthy', parsed: 5, inserted: 2, held_back: 0, newest_published_at: 1700000000, error: null },
+        { id: 2, name: 'Down', outcome: 'down', parsed: null, inserted: null, held_back: null, newest_published_at: null, error: 'Fetch fail' },
       ]);
       expect(db.updateSourceHealth).toHaveBeenCalledWith(2, expect.objectContaining({ status: 'down', error_message: 'Fetch fail' }));
     });

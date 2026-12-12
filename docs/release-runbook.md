@@ -39,7 +39,7 @@ hourly cron. Deploy the top-level configuration only.
 
 ## Migrations: how this project applies them
 
-Schema changes live in `d1/migrations/NNNN_*.sql` (0001–0016) and are applied **by hand** with
+Schema changes live in `d1/migrations/NNNN_*.sql` (0001–0017) and are applied **by hand** with
 `wrangler d1 execute --file`. `workers/wrangler.toml` sets no `migrations_dir`, and the project
 does not use Wrangler's migration tracking.
 
@@ -54,9 +54,26 @@ Read-only checks for recent migrations:
 | `0014_article_image_metadata.sql` | adds `articles_raw.image_url` and `articles_raw.image_credit` | `npx wrangler d1 execute ai-news-db --remote --command "PRAGMA table_info(articles_raw);"` | **no**: `ALTER TABLE ADD COLUMN` fails with `duplicate column name` the second time |
 | `0015_article_events_event_id_index.sql` | creates index `idx_article_events_event_id` on `article_events(event_id)` | `npx wrangler d1 execute ai-news-db --remote --command "SELECT name, sql FROM sqlite_master WHERE type='index' AND name='idx_article_events_event_id';"` | yes (`CREATE INDEX IF NOT EXISTS`) |
 | `0016_gemini_attempts.sql` | creates table `gemini_attempts` and index `idx_gemini_attempts_day` | `npx wrangler d1 execute ai-news-db --remote --command "SELECT type, name FROM sqlite_master WHERE name IN ('gemini_attempts','idx_gemini_attempts_day');"` (expect both rows) | yes (`IF NOT EXISTS`) |
+| `0017_seed_additional_sources.sql` | adds sources `The Next Web`, `SiliconANGLE` and `The Decoder` (active, with feed URLs) | `npx wrangler d1 execute ai-news-db --remote --command "SELECT id, name, feed_url, active FROM sources ORDER BY id;"` (expect the three names after applying, none before) | yes (`INSERT OR IGNORE` on the unique `name`) |
 
 Run these from `workers/`, where `wrangler.toml` is. `ai-news-db` resolves to the
 `database_id` above through that file.
+
+### Migration 0017: three more sources
+
+Apply it **after** the backend that contains the per-run subrequest budget and the per-source
+cap on new articles (`workers/src/tasks/run-budget.ts`, `MAX_NEW_ARTICLES_PER_SOURCE_PER_RUN`
+in `fetcher.ts`) is deployed and validated. The new feeds' first fetch lists their whole
+backlog; without the cap and the budget, the old backend would store all of it in one run and
+process up to 20 articles without a subrequest limit. Apply it between minute 05 and minute 55
+UTC, so the next hourly cron is the first to fetch the new feeds.
+
+- **Apply** (writes, owner approval):
+  `npx wrangler d1 execute ai-news-db --remote --file=../d1/migrations/0017_seed_additional_sources.sql`
+- **Rollback** (writes, owner approval): stop fetching a source with
+  `UPDATE sources SET active = 0 WHERE name IN ('The Next Web', 'SiliconANGLE', 'The Decoder');`
+  (or name one source). Never delete the rows: stored articles reference them. Re-applying the
+  migration does not switch a source back on; set `active = 1` for that.
 
 ### Migration 0016: Gemini attempt telemetry
 

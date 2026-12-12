@@ -148,6 +148,7 @@ describe('Pipeline-run summary (local D1)', () => {
       outcome: 'healthy',
       parsed: 3,
       inserted: 3,
+      held_back: 0,
       // The newest valid pubDate; the unparseable one is ignored.
       newest_published_at: Date.UTC(2026, 9, 5, 11) / 1000,
       error: null,
@@ -158,6 +159,7 @@ describe('Pipeline-run summary (local D1)', () => {
       outcome: 'unconfigured',
       parsed: null,
       inserted: null,
+      held_back: null,
       newest_published_at: null,
       error: null,
     });
@@ -184,6 +186,7 @@ describe('Pipeline-run summary (local D1)', () => {
       outcome: 'healthy',
       parsed: 2,
       inserted: 0,
+      held_back: 0,
       newest_published_at: Date.UTC(2026, 9, 5, 9, 30) / 1000,
       error: null,
     });
@@ -252,14 +255,14 @@ describe('Pipeline-run summary (local D1)', () => {
     });
 
     expect(await fetchAndIngest(env, source)).toEqual({
-      parsed: 2, inserted: 2, newest_published_at: Date.UTC(2026, 9, 5, 6) / 1000,
+      parsed: 2, inserted: 2, held_back: 0, newest_published_at: Date.UTC(2026, 9, 5, 6) / 1000,
     });
     expect(await fetchAndIngest(env, source)).toEqual({
-      parsed: 2, inserted: 0, newest_published_at: Date.UTC(2026, 9, 5, 6) / 1000,
+      parsed: 2, inserted: 0, held_back: 0, newest_published_at: Date.UTC(2026, 9, 5, 6) / 1000,
     });
 
     serveFeeds({ [FEED_A]: rss(item('d-3', 'Only undated story')) });
-    expect(await fetchAndIngest(env, source)).toEqual({ parsed: 1, inserted: 1, newest_published_at: null });
+    expect(await fetchAndIngest(env, source)).toEqual({ parsed: 1, inserted: 1, held_back: 0, newest_published_at: null });
   });
 });
 
