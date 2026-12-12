@@ -1,5 +1,6 @@
 import './globals.css';
 import { ReactNode } from 'react';
+import { SITE_URL, SITE_NAME, SITE_DESCRIPTION } from '../lib/social-metadata';
 import { Header } from '../components/Header';
 import { UserArticlesProvider } from '../lib/userArticlesContext';
 import { FollowsProvider } from '../lib/followsContext';
@@ -9,8 +10,11 @@ const inter = Inter({ subsets: ['latin'], variable: '--font-sans', display: 'swa
 const lora = Lora({ subsets: ['latin'], variable: '--font-serif', display: 'swap' });
 
 export const metadata = {
-  title: 'AI News Intelligence - Professional Feed',
-  description: 'AI-curated news intelligence platform for professionals.',
+  metadataBase: new URL(SITE_URL),
+  title: SITE_NAME,
+  description: SITE_DESCRIPTION,
+  openGraph: { type: 'website', siteName: SITE_NAME, title: SITE_NAME, description: SITE_DESCRIPTION, locale: 'en_US' },
+  twitter: { card: 'summary', title: SITE_NAME, description: SITE_DESCRIPTION },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
