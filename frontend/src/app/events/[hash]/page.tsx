@@ -66,7 +66,7 @@ export default async function EventPage({ params }: { params: Promise<{ hash: st
     <article className="max-w-4xl mx-auto pb-24">
       {/* Navigation & Utilities */}
       <div className="flex items-center justify-between mb-8">
-        <Link href="/" className="font-sans text-sm font-bold text-slate hover:text-charcoal uppercase tracking-widest flex items-center gap-1.5 transition-colors">
+        <Link href="/" className="font-sans text-sm font-bold text-slate hover:text-charcoal uppercase tracking-widest flex items-center gap-1.5 transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
           &larr; Front Page
         </Link>
         <div className="flex items-center gap-3">
@@ -97,11 +97,11 @@ export default async function EventPage({ params }: { params: Promise<{ hash: st
 
         <Metadata className="mt-6 border-y border-divider py-4">
           <span className="font-bold">{coverage.total_articles} Articles</span>
-          <span className="text-divider px-1">|</span>
+          <span className="text-muted px-1" aria-hidden="true">|</span>
           <span className="font-bold">{coverage.total_sources} Sources</span>
-          <span className="text-divider px-1">|</span>
+          <span className="text-muted px-1" aria-hidden="true">|</span>
           <span>Started: {firstReport}</span>
-          <span className="text-divider px-1">|</span>
+          <span className="text-muted px-1" aria-hidden="true">|</span>
           <span>Latest: {lastReport}</span>
         </Metadata>
 
@@ -113,7 +113,7 @@ export default async function EventPage({ params }: { params: Promise<{ hash: st
                 <div className="flex flex-wrap gap-2 items-center">
                   <span className="text-slate uppercase tracking-wider text-[11px] font-bold w-28 shrink-0">Topics:</span>
                   {intelligence.unique_topics.map((t: string) => (
-                    <Link key={t} href={`/topics?q=${encodeURIComponent(t)}`} className="text-charcoal hover:text-accent underline decoration-divider hover:decoration-accent transition-colors">
+                    <Link key={t} href={`/topics?q=${encodeURIComponent(t)}`} className="text-charcoal hover:text-accent underline decoration-border hover:decoration-accent transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
                       {t}
                     </Link>
                   ))}
@@ -153,7 +153,7 @@ export default async function EventPage({ params }: { params: Promise<{ hash: st
 
       {/* 2. WHAT CHANGED? */}
       {change_summary && change_summary.has_changed && (
-        <section className="mb-16 bg-accent/5 dark:bg-accent/10 border-l-4 border-accent p-6 rounded-r-sm">
+        <section className="mb-16 bg-accent-soft border border-accent-border border-l-4 border-l-accent p-6 rounded-r-sm">
           <SectionLabel className="border-none pb-0 mb-3 text-accent">Since Last Visit</SectionLabel>
           <div className="font-sans text-charcoal flex flex-col gap-2 text-sm">
             {change_summary.article_delta > 0 && <div><span className="font-bold">+{change_summary.article_delta}</span> new articles published.</div>}
@@ -193,7 +193,7 @@ export default async function EventPage({ params }: { params: Promise<{ hash: st
           <SectionLabel>Source Perspectives</SectionLabel>
           <div className="grid gap-6 mt-6">
             {claim_comparisons.map((comp, idx) => (
-              <div key={idx} className="border border-divider p-5 bg-surface">
+              <div key={idx} className="border border-border p-5 bg-surface">
                 <Kicker type={
                   comp.status === 'consensus' ? 'positive' :
                   comp.status === 'disputed' ? 'breaking' :
@@ -202,7 +202,7 @@ export default async function EventPage({ params }: { params: Promise<{ hash: st
                 <h3 className="font-serif text-lg font-bold text-charcoal mb-4">{comp.claim}</h3>
                 <div className="space-y-3">
                   {comp.sources.map((src, sIdx) => (
-                    <div key={sIdx} className="flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4 p-3 bg-paper border border-divider/50 rounded-sm">
+                    <div key={sIdx} className="flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4 p-3 bg-paper border border-divider rounded-sm">
                       <div className="sm:w-1/3 shrink-0"><SourceChip name={src.source_name} /></div>
                       <div className="sm:w-2/3 font-sans text-sm text-charcoal">{src.position}</div>
                     </div>
@@ -219,7 +219,7 @@ export default async function EventPage({ params }: { params: Promise<{ hash: st
         <SectionLabel>Source Material</SectionLabel>
         <div className="mt-6 flex flex-col gap-4">
           {articles.map(article => (
-            <a key={article.id} href={article.url} target="_blank" rel="noopener noreferrer" className="group flex flex-col sm:flex-row sm:items-center gap-3 p-4 bg-surface border border-divider hover:border-slate transition-colors">
+            <a key={article.id} href={article.url} target="_blank" rel="noopener noreferrer" className="group flex flex-col sm:flex-row sm:items-center gap-3 p-4 bg-surface border border-border hover:border-ink transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
               <div className="sm:w-1/4 shrink-0">
                 <SourceChip name={article.source} url={article.url} />
               </div>
@@ -239,7 +239,7 @@ export default async function EventPage({ params }: { params: Promise<{ hash: st
       {/* PHASE 12E: Community Foundation */}
       <section className="mt-24 pt-8 border-t border-divider">
         <SectionLabel className="border-none text-muted">Discussion</SectionLabel>
-        <div className="font-sans text-sm text-slate italic p-6 bg-surface border border-divider border-dashed text-center">
+        <div className="font-sans text-sm text-slate italic p-6 bg-surface border border-border border-dashed text-center">
           Community insights and discussion threads will appear here.
         </div>
       </section>

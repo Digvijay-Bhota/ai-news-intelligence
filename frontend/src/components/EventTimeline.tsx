@@ -111,8 +111,8 @@ export function EventTimeline({ articles, totalArticles }: EventTimelineProps) {
 
   if (articles.length === 0) {
     return (
-      <div className="p-8 text-center bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800">
-        <p className="text-gray-500 dark:text-gray-400 text-sm">
+      <div className="p-8 text-center bg-surface rounded-xl border border-border">
+        <p className="text-slate text-sm">
           No articles associated with this story timeline.
         </p>
       </div>
@@ -122,12 +122,12 @@ export function EventTimeline({ articles, totalArticles }: EventTimelineProps) {
   return (
     <div>
       {/* Timeline Controls Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-8 p-4 bg-white dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 shadow-sm">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-8 p-4 bg-surface rounded-xl border border-border shadow-sm">
         <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
+          <span className="text-xs font-semibold text-slate uppercase tracking-wide">
             Story Timeline
           </span>
-          <span className="text-xs text-indigo-600 dark:text-indigo-400 font-mono font-bold">
+          <span className="text-xs text-accent font-mono font-bold">
             ({displayedArticles.length} {displayedArticles.length === 1 ? 'event report' : 'event reports'})
           </span>
         </div>
@@ -136,14 +136,14 @@ export function EventTimeline({ articles, totalArticles }: EventTimelineProps) {
           {/* Source filter */}
           {availableSources.length > 1 && (
             <div className="flex items-center gap-1.5 text-xs">
-              <label htmlFor="timeline-source" className="text-gray-500 dark:text-gray-400">
+              <label htmlFor="timeline-source" className="text-slate">
                 Source:
               </label>
               <select
                 id="timeline-source"
                 value={selectedSource}
                 onChange={(e) => setSelectedSource(e.target.value)}
-                className="rounded-md border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-800 py-1 px-2 text-xs text-gray-900 dark:text-gray-100 focus:ring-1 focus:ring-indigo-500"
+                className="rounded-md border border-border bg-surface-subtle py-1 px-2 text-xs text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <option value="all">All Sources ({availableSources.length})</option>
                 {availableSources.map(s => (
@@ -154,23 +154,23 @@ export function EventTimeline({ articles, totalArticles }: EventTimelineProps) {
           )}
 
           {/* Sort toggle */}
-          <div className="flex items-center bg-gray-100 dark:bg-gray-800 p-0.5 rounded-lg text-xs font-medium">
+          <div className="flex items-center bg-surface-subtle border border-border p-0.5 rounded-lg text-xs font-medium">
             <button
               onClick={() => setSortOrder('asc')}
-              className={`px-2.5 py-1 rounded-md transition-colors ${
+              className={`px-2.5 py-1 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 sortOrder === 'asc'
-                  ? 'bg-white dark:bg-gray-700 text-indigo-600 dark:text-indigo-300 shadow-xs'
-                  : 'text-gray-600 dark:text-gray-400 hover:text-gray-900'
+                  ? 'bg-surface text-accent border border-border shadow-xs'
+                  : 'text-slate hover:text-ink'
               }`}
             >
               Oldest First
             </button>
             <button
               onClick={() => setSortOrder('desc')}
-              className={`px-2.5 py-1 rounded-md transition-colors ${
+              className={`px-2.5 py-1 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 sortOrder === 'desc'
-                  ? 'bg-white dark:bg-gray-700 text-indigo-600 dark:text-indigo-300 shadow-xs'
-                  : 'text-gray-600 dark:text-gray-400 hover:text-gray-900'
+                  ? 'bg-surface text-accent border border-border shadow-xs'
+                  : 'text-slate hover:text-ink'
               }`}
             >
               Newest First
@@ -182,18 +182,18 @@ export function EventTimeline({ articles, totalArticles }: EventTimelineProps) {
       {/* Vertical Timeline Structure */}
       <div className="relative">
         {/* Timeline connector line */}
-        <div className="hidden md:block absolute left-8 top-10 bottom-4 w-0.5 bg-indigo-100 dark:bg-gray-800" aria-hidden="true" />
+        <div className="hidden md:block absolute left-8 top-10 bottom-4 w-0.5 bg-divider" aria-hidden="true" />
 
         <div className="space-y-10">
           {dateGroups.map(({ dateStr, items }) => (
             <section key={dateStr} aria-label={`Coverage from ${dateStr}`} className="relative">
               {/* Date Header Node */}
               <div className="sticky top-20 z-10 mb-6 md:pl-20 flex items-center">
-                <div className="hidden md:flex absolute left-8 -translate-x-1/2 w-6 h-6 rounded-full bg-white dark:bg-gray-900 border-2 border-indigo-500 items-center justify-center z-10" aria-hidden="true">
-                  <div className="w-2 h-2 rounded-full bg-indigo-600 dark:bg-indigo-400" />
+                <div className="hidden md:flex absolute left-8 -translate-x-1/2 w-6 h-6 rounded-full bg-surface border-2 border-accent items-center justify-center z-10" aria-hidden="true">
+                  <div className="w-2 h-2 rounded-full bg-accent" />
                 </div>
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold bg-white dark:bg-gray-850 text-gray-900 dark:text-gray-100 border border-gray-200 dark:border-gray-700 shadow-xs font-mono">
-                  <ClockIcon className="w-3.5 h-3.5 text-indigo-500" />
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-bold bg-surface text-ink border border-border shadow-xs font-mono">
+                  <ClockIcon className="w-3.5 h-3.5 text-accent" />
                   <span>{dateStr}</span>
                 </div>
               </div>
@@ -211,32 +211,32 @@ export function EventTimeline({ articles, totalArticles }: EventTimelineProps) {
                   return (
                     <div key={article.id} className="relative md:pl-20">
                       {/* Timeline dot */}
-                      <div className="hidden md:flex absolute left-8 -translate-x-1/2 top-5 w-3.5 h-3.5 rounded-full bg-white dark:bg-gray-900 border-2 border-indigo-300 dark:border-indigo-700 items-center justify-center" aria-hidden="true">
-                        <div className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
+                      <div className="hidden md:flex absolute left-8 -translate-x-1/2 top-5 w-3.5 h-3.5 rounded-full bg-surface border-2 border-accent-border items-center justify-center" aria-hidden="true">
+                        <div className="w-1.5 h-1.5 rounded-full bg-accent" />
                       </div>
 
                       {/* Milestone Badges ("What Changed?") */}
                       <div className="flex flex-wrap items-center gap-2 mb-2.5">
                         {exactTime && (
-                          <span className="text-xs font-mono text-gray-400 dark:text-gray-500 font-semibold mr-1">
+                          <span className="text-xs font-mono text-slate font-semibold mr-1">
                             {exactTime}
                           </span>
                         )}
 
                         {article.isBreaking && (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-red-100 text-red-800 dark:bg-red-500/10 dark:text-red-400 border border-red-200 dark:border-red-500/20">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-breaking-soft text-breaking border border-breaking-border">
                             🔥 Breaking Report
                           </span>
                         )}
 
                         {!article.isBreaking && article.isFirstForSource && (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-100 text-blue-800 dark:bg-blue-500/10 dark:text-blue-400 border border-blue-200 dark:border-blue-500/20">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-accent-soft text-accent border border-accent-border">
                             📰 First report by {article.source}
                           </span>
                         )}
 
                         {article.newTopics.length > 0 && (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-emerald-100 text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/20">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-positive-soft text-positive border border-positive-border">
                             🏷️ New: {article.newTopics.slice(0, 3).join(', ')}
                           </span>
                         )}
@@ -254,8 +254,8 @@ export function EventTimeline({ articles, totalArticles }: EventTimelineProps) {
         {/* Truncation notice */}
         {totalArticles !== undefined && articles.length < totalArticles && (
           <div className="mt-8 md:pl-20">
-            <div className="p-4 bg-gray-50 dark:bg-gray-800/50 rounded-lg text-center border border-gray-200 dark:border-gray-800">
-              <p className="text-xs text-gray-500 dark:text-gray-400 font-mono">
+            <div className="p-4 bg-surface-subtle rounded-lg text-center border border-border">
+              <p className="text-xs text-slate font-mono">
                 Displaying first {articles.length} of {totalArticles} total articles in story evolution window.
               </p>
             </div>

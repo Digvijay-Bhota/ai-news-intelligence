@@ -96,11 +96,11 @@ export function EventCard({
           </Link>
         </h2>
         {event.description && (
-          <p className="font-serif text-charcoal/80 leading-relaxed text-base mb-4 line-clamp-4 flex-1">
+          <p className="font-serif text-charcoal leading-relaxed text-base mb-4 line-clamp-4 flex-1">
             {event.description}
           </p>
         )}
-        <div className="flex items-center justify-between mt-auto pt-4 border-t border-divider">
+        <div className="flex items-center justify-between gap-2 mt-auto pt-4 border-t border-divider">
           <Metadata>
             {event.sources && event.sources.length > 0 && (
               <SourceChip name={event.sources[0]} />
@@ -108,11 +108,11 @@ export function EventCard({
             {(event.source_count ?? 0) > 1 && (
               <span className="text-slate text-xs">+{(event.source_count ?? 0) - 1} more</span>
             )}
-            <span className="text-divider">·</span>
+            <span className="text-muted" aria-hidden="true">·</span>
             <span>{event.article_count} {event.article_count === 1 ? 'article' : 'articles'}</span>
             {event.last_published_at && (
               <>
-                <span className="text-divider">·</span>
+                <span className="text-muted" aria-hidden="true">·</span>
                 <span>{formatRelativeTime(event.last_published_at)}</span>
               </>
             )}
@@ -148,7 +148,7 @@ export function EventCard({
 
   // Standard card (grid item)
   return (
-    <article className={`group flex flex-col border border-divider bg-surface hover:border-slate transition-colors border-l-4 ${accentColor} p-5`}>
+    <article className={`group flex flex-col border border-border bg-surface hover:border-ink transition-colors border-l-4 ${accentColor} p-5`}>
       <Kicker type={kicker.type}>{kicker.text}</Kicker>
       <h3 className="font-serif font-bold text-charcoal leading-snug text-xl mb-2 group-hover:text-accent transition-colors">
         <Link
@@ -160,11 +160,11 @@ export function EventCard({
         </Link>
       </h3>
       {event.description && (
-        <p className="font-sans text-sm text-charcoal/70 leading-relaxed mb-4 flex-1 line-clamp-3">
+        <p className="font-sans text-sm text-slate leading-relaxed mb-4 flex-1 line-clamp-3">
           {event.description}
         </p>
       )}
-      <div className="flex items-center justify-between pt-3 border-t border-divider">
+      <div className="flex items-center justify-between gap-2 pt-3 border-t border-divider">
         <Metadata>
           {event.sources && event.sources.length > 0 && (
             <SourceChip name={event.sources[0]} />
@@ -172,11 +172,11 @@ export function EventCard({
           {(event.source_count ?? 0) > 1 && (
             <span className="text-slate">+{(event.source_count ?? 0) - 1}</span>
           )}
-          <span className="text-divider">·</span>
+          <span className="text-muted" aria-hidden="true">·</span>
           <span>{event.article_count} {event.article_count === 1 ? 'article' : 'articles'}</span>
           {!isStale && !isDeveloping && event.last_published_at && (
             <>
-              <span className="text-divider">·</span>
+              <span className="text-muted" aria-hidden="true">·</span>
               <span>{formatRelativeTime(event.last_published_at)}</span>
             </>
           )}

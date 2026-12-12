@@ -85,13 +85,13 @@ export default function ForYouPage() {
     return (
       <div className="max-w-6xl mx-auto py-8">
         <div className="animate-pulse space-y-8">
-          <div className="h-4 bg-divider rounded w-32" />
-          <div className="h-10 bg-divider rounded w-2/3" />
-          <div className="h-4 bg-divider rounded w-full" />
-          <div className="h-4 bg-divider rounded w-5/6" />
+          <div className="h-4 bg-skeleton rounded w-32" />
+          <div className="h-10 bg-skeleton rounded w-2/3" />
+          <div className="h-4 bg-skeleton rounded w-full" />
+          <div className="h-4 bg-skeleton rounded w-5/6" />
           <Divider className="my-8" />
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {[1,2,3,4].map(i => <div key={i} className="h-36 bg-divider rounded" />)}
+            {[1,2,3,4].map(i => <div key={i} className="h-36 bg-skeleton rounded" />)}
           </div>
         </div>
       </div>
@@ -123,7 +123,7 @@ export default function ForYouPage() {
 
       {/* ── Since-Last-Seen Banner ───────────────────────────────── */}
       {!allCaughtUp && totalChanged > 0 && (
-        <div className="mb-10 border-l-4 border-accent bg-accent/5 dark:bg-accent/10 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="mb-10 border border-accent-border border-l-4 border-l-accent bg-accent-soft p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="font-sans text-[11px] font-bold tracking-widest uppercase text-accent mb-1">
               Since Your Last Visit
@@ -140,7 +140,7 @@ export default function ForYouPage() {
               <button
                 type="button"
                 onClick={() => setActiveTab(activeTab === 'catch-up' ? 'feed' : 'catch-up')}
-                className="font-sans text-xs font-bold text-accent border border-accent px-3 py-1.5 hover:bg-accent/10 transition-colors"
+                className="font-sans text-xs font-bold text-accent bg-surface border border-accent-border px-3 py-1.5 hover:bg-accent-soft transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 {activeTab === 'catch-up' ? 'Full Feed' : `View ${catchUpItems.length} Updates`}
               </button>
@@ -149,7 +149,7 @@ export default function ForYouPage() {
               type="button"
               onClick={handleMarkCaughtUp}
               disabled={markingCaughtUp}
-              className="font-sans text-xs font-bold text-white bg-accent px-3 py-1.5 hover:bg-accent/90 transition-colors disabled:opacity-50"
+              className="font-sans text-xs font-bold text-on-solid bg-accent-solid border border-accent-border px-3 py-1.5 hover:bg-accent-solid-hover transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               {markingCaughtUp ? 'Marking…' : 'Mark Caught Up'}
             </button>
@@ -158,7 +158,7 @@ export default function ForYouPage() {
       )}
 
       {allCaughtUp && (
-        <div className="mb-8 flex items-center gap-3 border-l-4 border-positive p-4 bg-positive/5">
+        <div className="mb-8 flex items-center gap-3 border border-positive-border border-l-4 border-l-positive p-4 bg-positive-soft">
           <div className="w-5 h-5 rounded-full border-2 border-positive flex items-center justify-center text-xs text-positive font-bold">✓</div>
           <p className="font-sans text-sm text-charcoal">
             <span className="font-bold">All caught up.</span> You are up to date with all recent developments.
@@ -168,7 +168,7 @@ export default function ForYouPage() {
 
       {/* ── No-follows cold-start prompt ─────────────────────────── */}
       {!hasFollows && (
-        <div className="mb-10 p-5 border border-divider bg-surface flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="mb-10 p-5 border border-border bg-surface flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="font-sans text-[11px] font-bold tracking-widest uppercase text-accent mb-1">
               Personalize Your Feed
@@ -179,7 +179,7 @@ export default function ForYouPage() {
           </div>
           <Link
             href="/topics"
-            className="font-sans text-xs font-bold text-white bg-charcoal px-4 py-2 hover:bg-ink transition-colors shrink-0"
+            className="font-sans text-xs font-bold text-paper bg-ink px-4 py-2 hover:bg-charcoal transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             Explore Topics →
           </Link>
@@ -188,11 +188,11 @@ export default function ForYouPage() {
 
       {/* ── Fallback notice ──────────────────────────────────────── */}
       {hasFollows && isFallback && (
-        <div className="mb-8 p-4 border-l-4 border-developing bg-developing/5">
+        <div className="mb-8 p-4 border border-developing-border border-l-4 border-l-developing bg-developing-soft">
           <p className="font-sans text-sm text-charcoal">
             <span className="font-bold">No activity in your followed topics today.</span>{' '}
             Showing top active intelligence instead.{' '}
-            <Link href="/settings" className="underline text-accent">Manage follows →</Link>
+            <Link href="/settings" className="underline text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded">Manage follows →</Link>
           </p>
         </div>
       )}
