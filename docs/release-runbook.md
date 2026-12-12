@@ -714,4 +714,129 @@ To turn off only telemetry, remove the var in a reviewed PR and redeploy (see *M
   (about 8k rows). Keep such checks occasional.
 - No D1 Time Travel restore or rollback was required.
 
+### 2026-12-12 — release of `6c578c333b65ed68a8da69428695fb72d7f06a42` (release 6)
+
+Released PRs #53 (source circuit breaker and run-health reporting) and #54 (batched dedupe
+lookups and a D1 query count per run). Backend only: no migration, no frontend change. Workers
+CI and Frontend CI passed on the exact commit (push to `main`). Deployed manually with Wrangler
+3.114.17 from a clean, locked worktree pinned to the exact commit. Times are UTC.
+
+**Source and pre-release state** (read-only):
+
+- Commit `6c578c333b65ed68a8da69428695fb72d7f06a42`. PRs merged to `main` since the previous
+  release (`21d03d8`), in order:
+
+  | PR | Merge commit | Change |
+  |---|---|---|
+  | #52 | `876bc196b164b4ba1dcafb9b27d4e5c9634b62c6` | Docs only: release record for release 5 |
+  | #53 | `bf0222116ca66c7c2276bbdc20255a3aa47ba110` | Per-source circuit breaker; run results carry `warnings[]` for skipped or failing sources; feed response times recorded in `source_health` |
+  | #54 | `6c578c333b65ed68a8da69428695fb72d7f06a42` | Batch the per-item dedupe lookups (IN lists of at most 90); record `d1_queries` per run and log `pipeline_d1_queries` |
+
+- Before deploy, backend served `1dc1368e-2b20-47ec-8d2d-87c3a6e4035f` and frontend served
+  `d9c20ce6-5a3a-4c76-afe7-3b9440673fff`, each at 100%.
+- `frontend/` and `d1/` are unchanged since `21d03d8`, so the frontend was not redeployed and no
+  migration was needed.
+- Baseline at 05:06: 2,901 `articles_raw` rows, 2,901 `dedup_hashes`, 0 duplicate groups by
+  `external_id`, by hash and by `(source_id, url)`, 104 `gemini_attempts`. Pipeline jobs `5863`
+  (18:00 on 2026-12-11) to `5874` (05:00) were all `completed`, in 14 s to 157 s. TechCrunch was
+  `down` with 681 consecutive failures (pre-existing `Forbidden`).
+- D1 recovery bookmark captured at 2026-12-12T06:06:10Z, before deployment:
+  `00000b80-0000000a-0000513f-bc44db63177de534cb87c9b0113e87b1` (not restored).
+
+**Changes and deployment**:
+
+| Step | Time (UTC) | Before | After |
+|---|---|---|---|
+| Backend deploy | 06:06:16 | `1dc1368e-2b20-47ec-8d2d-87c3a6e4035f` | `3274b92b-1a59-4fc1-90d0-4faf5b818be6` (100%) |
+| Frontend deploy | — | `d9c20ce6-5a3a-4c76-afe7-3b9440673fff` | Not redeployed; frontend code unchanged |
+
+The first attempt at 05:58 stopped at the minute 55 to minute 05 window check. At 06:05 the
+deploy script's live-version check read an empty result; the live version was confirmed by hand
+(`1dc1368e…` at 100%) and the script was run once more, and it deployed. No `--env`. Rollback
+target is backend `1dc1368e-2b20-47ec-8d2d-87c3a6e4035f` (see E).
+
+**Verification after deployment**:
+
+- `wrangler deployments list`: `3274b92b-1a59-4fc1-90d0-4faf5b818be6` at 100%.
+  `GET /api/v1/health` returned HTTP 200. Through the frontend proxy, the feed returned HTTP 200
+  and its 40 titles contained no raw entities.
+- Job `5875` (06:00) ran on the previous backend and completed in 18 s.
+- The first scheduled run on the new backend was job `5876`: 07:00:07Z to 07:00:18Z (11 s),
+  status `completed`, `d1_queries` 46. Its `warnings` held one entry: TechCrunch,
+  `reason: circuit_open`, 682 consecutive failures, next probe at 12:00:13Z.
+- `source_health`: The Verge and Ars Technica `healthy` with `response_time_ms` 12 and 30;
+  TechCrunch `down`, not fetched while the circuit is open.
+- `articles_raw` and `dedup_hashes` stayed at 2,901 each (no new articles in the run); all three
+  duplicate checks stayed at 0. `gemini_attempts` stayed at 104.
+
+**Decisions** (owner): a run with warnings keeps status `completed`, with the details in
+`warnings[]`; TechCrunch stays active so the breaker keeps probing it.
+
+### 2026-12-12 — release of `4aea69a072f1132864dff8ee7637f44773dc87af` (release 7)
+
+Released PRs #55 (dark theme tokens) and #57 (Event Intelligence page, `/intelligence`), plus the
+docs in #56. Frontend only: nothing in `workers/`, `d1/`, either `wrangler.toml` or the package
+files changed, so the backend was not redeployed and no migration was needed. Workers CI and
+Frontend CI passed on the exact commit (push to `main`; Workers 59 files / 871 tests, ledger
+4 files / 64 tests; frontend build guard 165 files / 14 font faces). Deployed manually with
+Wrangler 3.114.17 from a clean, locked worktree pinned to the exact commit. Times are UTC.
+
+**Source and pre-release state** (read-only):
+
+- Commit `4aea69a072f1132864dff8ee7637f44773dc87af`. PRs merged to `main` since the previous
+  release (`6c578c3`), in order:
+
+  | PR | Merge commit | Change |
+  |---|---|---|
+  | #55 | `3a67164aa57c329cf3e2a1e6eeabf389384e1ebc` | Dark theme: semantic colour tokens instead of palette classes, base styles and a visible focus outline |
+  | #57 | `351f3b37d7dcf6902cfab39c9615b2282d0ed72d` | New `/intelligence` page: ranked events, multi- versus single-source labelling, at most 8 event-detail requests per load, cached for 5 minutes; "Event Intelligence" nav link |
+  | #56 | `4aea69a072f1132864dff8ee7637f44773dc87af` | Docs only: README, `docs/architecture.md`, `docs/demo-guide.md` |
+
+- Before deploy, frontend served `d9c20ce6-5a3a-4c76-afe7-3b9440673fff` and backend served
+  `3274b92b-1a59-4fc1-90d0-4faf5b818be6`, each at 100%.
+- Local validation of the commit in `frontend/`: lint 0 errors (1 existing warning), typecheck
+  clean, `npm test` 8 files / 87 tests, `npm run test:ui` 12 files / 111 tests, build guard
+  165 files / 14 font faces. `wrangler deploy --dry-run` listed only the `BACKEND_API` service
+  binding to `ai-news-intelligence`.
+- Baseline at 07:47, GETs only: `/`, `/events`, an event page, an article page, `/topics`, a topic
+  page, `/foryou`, `/saved` and `/settings` returned HTTP 200; `/intelligence` returned 404. The
+  `/api/feed`, `/api/events`, `/api/events/<hash>`, `/api/sources` and `/api/topics` proxy routes
+  returned `success: true`.
+- D1 recovery bookmark captured at 2026-12-12T07:53:25Z, before deployment:
+  `00000b8c-000000f6-0000513f-dc30060598a48a5226068e63cf2e5de7` (not restored; this release
+  writes nothing to D1).
+
+**Changes and deployment**:
+
+| Step | Time (UTC) | Before | After |
+|---|---|---|---|
+| Backend deploy | — | `3274b92b-1a59-4fc1-90d0-4faf5b818be6` | Not redeployed; backend code unchanged |
+| Frontend deploy | 07:53:38 | `d9c20ce6-5a3a-4c76-afe7-3b9440673fff` | `b80f0415-bd9b-460b-9601-6df546988405` (100%) |
+
+`npm run build` passed the build guard immediately before `npx wrangler deploy` in `frontend/`
+(no `--env`). Rollback target is frontend `d9c20ce6-5a3a-4c76-afe7-3b9440673fff` (see E).
+
+**Verification after deployment** (GETs only):
+
+- `wrangler deployments list`: frontend `b80f0415-bd9b-460b-9601-6df546988405` and backend
+  `3274b92b-1a59-4fc1-90d0-4faf5b818be6`, each at 100%.
+- `GET /api/v1/health` returned HTTP 200. All ten routes above, now including `/intelligence`,
+  returned HTTP 200, and the five proxy routes returned `success: true`. Feed titles contained
+  no raw entities.
+- Playwright, light and dark at 1280 px and 390 px, on `/`, `/intelligence`, `/events` and one
+  event page, with any non-GET `/api/*` request blocked: every page HTTP 200, no horizontal
+  overflow, no error state, 0 console errors. The page background was `rgb(249, 249, 248)` in
+  light and `rgb(15, 15, 16)` in dark. `/intelligence` rendered 50 live events, 1 of them
+  multi-source; the others are labelled single-source.
+
+**Observations**:
+
+- A cold visit to `/intelligence` makes up to 9 proxied GETs (the list and 8 event details). The
+  backend's event-detail handler queries D1 for the article list on every call even when its KV
+  entry is warm. Watch D1 rows read per day on the free tier.
+- Review follow-ups (backlog): the nav has both "Intelligence" and "Event Intelligence"; the
+  `/intelligence` stat tiles mix the global summary with counts over the 50 listed events; the
+  `/foryou` and `/saved` pages have no `<h1>`; source favicons are loaded from `www.google.com`.
+- No D1 Time Travel restore or rollback was required.
+
 Record each future release here in the same form.
