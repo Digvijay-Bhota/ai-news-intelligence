@@ -1041,4 +1041,75 @@ Backend first, checked, then frontend. No `--env`. Rollback targets: backend
   failures), so the breaker stays open and probes every 6 hours.
 - No D1 Time Travel restore or rollback was required.
 
+### 2026-12-12 — release of `44c5b7c54ecb03c537ea5ca3b51a40a81c5dae5c` (release 10)
+
+Released PRs #71 (light and dark themes, shared story cards, new image hosts, narrower CSP
+`img-src`, Digest Frequency hidden) and #72 (strip HTML tags from article titles and summaries at
+ingest and on read). #69 and #70 were docs only. Backend and frontend; no migration (`d1/`,
+both `wrangler.toml` files and both lockfiles unchanged since release 9). Workers CI and
+Frontend CI passed on the exact commit (push to `main`; build guard: 176 files). Deployed
+manually with Wrangler 3.114.17 from a clean, locked worktree pinned to the exact commit, with
+`npm ci` in `workers/` and `frontend/`. No full local suites were run in that worktree; the CI
+runs on the commit stood in for them. Times are UTC.
+
+**Source and pre-release state** (read-only):
+
+- Commit `44c5b7c54ecb03c537ea5ca3b51a40a81c5dae5c`. PRs merged to `main` since release 9
+  (`74f51ba`), in order:
+
+  | PR | Merge commit | Change |
+  |---|---|---|
+  | #70 | `65f8409a29ffe2dde4ff3f93d49e1e4317a85870` | Docs only: record of release 9; README |
+  | #69 | `055b1e5061d2a12f273b4649ce2a4c7ebdac9fa7` | Docs only: agent working rules in `CLAUDE.md` |
+  | #71 | `0e2d6eb25dcbfb3efa452e4be5c3af4ad0806d9a` | Frontend: light token set and an Auto/Light/Dark header toggle (stored in `localStorage`, applied before first paint); one `StoryCard` for article and event cards (image or category-tinted placeholder, headline, 2-3 line summary, source and relative time, link to the original); images only from the API's `image_url` with its credit; Digest Frequency hidden in Settings. Backend data only: exact image hosts for The Next Web (`media.thenextweb.com`), SiliconANGLE (`images.siliconangle.com`) and The Decoder (`the-decoder.com`) in `workers/src/utils/image-hosts.ts`. CSP report-only `img-src` narrowed from `https:` to those hosts, `platform.theverge.com` and the Google favicon service |
+  | #72 | `44c5b7c54ecb03c537ea5ca3b51a40a81c5dae5c` | Backend: `stripHtmlTags` and `stripHtml`; RSS ingest strips tags from `title` and `summary` (so new rows are stored without tags) and the feed, event and article responses strip them on read; no D1 write, no backfill |
+
+- Before deploy, backend served `9a76c716-2c5c-4724-989b-d133914cb175` and frontend
+  `f0ca5839-db7b-4a4e-a848-aab76535f0df`, each at 100%. Secrets by name: `GEMINI_API_KEY` and
+  `HMAC_SECRET` (backend), `HMAC_SECRET` (frontend).
+- D1 recovery bookmark captured at 2026-12-12T20:07:39Z, before deployment:
+  `00000bde-00000066-0000513f-416611a2698e70940416135c5229dc44` (not restored).
+
+**Changes and deployment**:
+
+| Step | Time (UTC) | Before | After |
+|---|---|---|---|
+| Backend deploy | 20:07:45 to 20:08:00 (`deployed_at` 20:07:54) | `9a76c716-2c5c-4724-989b-d133914cb175` | `fd23d524-3538-40f5-be1a-cff0a6914c94` (100%) |
+| Frontend build and deploy | 20:08:45 / 20:09:43 | `f0ca5839-db7b-4a4e-a848-aab76535f0df` | `be8ffd5f-3b9b-4b74-8e8e-36f0ed87bced` (100%) |
+
+Backend first, checked, then frontend. No `--env`. Rollback targets: backend
+`9a76c716-2c5c-4724-989b-d133914cb175`, frontend `f0ca5839-db7b-4a4e-a848-aab76535f0df` (see E).
+
+**Verification after deployment**:
+
+- `GET /api/v1/health` HTTP 200 `healthy`, `Cache-Control: no-store`: version `fd23d524-…`,
+  sources 6 active, 5 healthy, 1 breaker open (TechCrunch). The six security headers were present.
+- No raw tags in text (checked for `<` followed by a letter, `/` or `!` in `title` and `summary`;
+  the endpoints need signed requests, so they were read through the frontend's own `/api/*`
+  routes, which call the new backend): `/api/feed?limit=20` 20 items, `/api/events` 50 events,
+  one event's 2 articles and one article, 0 with tags.
+- Frontend: `/`, `/intelligence`, `/events`, `/topics`, `/about`, `/sources`, `/privacy`,
+  `/terms`, `/robots.txt` and `/sitemap.xml` HTTP 200; the live CSP report-only header lists the
+  approved image hosts.
+- Browser check (Chromium; GET only, any other method blocked and none attempted) of `/`,
+  `/intelligence`, `/events`, one event page and `/sources` in light and dark at 390 and 1280 px,
+  plus `/topics`, `/about`, `/privacy` and `/terms` once each: 24 of 24 loads HTTP 200 with no
+  console errors, page errors, CSP report-only messages, failed requests or horizontal overflow, and
+  no raw HTML or entity text in cards. Home showed 8 story-card images, all from
+  `platform.theverge.com`, and 12 placeholder tiles; event cards always show the placeholder (the
+  API has no event category or image). Theme toggle on `/about`: Dark applied and stored, still
+  applied before hydration after a reload, Light stored as `light`, Auto cleared the stored value
+  and followed the device. Screenshots: `/mnt/devdata/ai-news-intelligence-release-10-evidence/`
+  (local, not in Git).
+- First run on the new backend, job `5890` (21:00:07 to 21:00:35, 28 s): `completed`, no failed
+  stage, 9 external subrequests (budget 40), 88 D1 queries, 4 KV; 1 article inserted (SiliconANGLE),
+  processed 1 of 1, 5 events checked, 1 brief generated. That article has `image_url` on
+  `images.siliconangle.com`, and no `<` in its title or summary. The Next Web and The Decoder
+  inserted nothing in this run, so their image hosts have not yet been seen in production. Articles
+  stored before this release have no `image_url` for the three newer sources; nothing was
+  backfilled. The only warning is TechCrunch (`circuit_open`, `Forbidden`, 684 consecutive
+  failures, next probe 00:00:10 on 2026-12-13). Job `5889` (20:00:07, the old backend) was the last
+  run before the deploy.
+- No D1 Time Travel restore or rollback was required.
+
 Record each future release here in the same form.
