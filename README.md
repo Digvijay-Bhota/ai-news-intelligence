@@ -128,6 +128,15 @@ A 3-minute tour of the live site: [docs/demo-guide.md](docs/demo-guide.md).
   test files Vitest discovers with the files that executed, and fails if any differ. It also fails
   if a test touches the real request ledger. The frontend build runs a guard
   (`frontend/scripts/validate-build-assets.mjs`) that checks the generated font and asset files.
+- **Health endpoint for uptime monitoring** (`workers/src/utils/health.ts`). `/api/v1/health`
+  reports the deployed version, the time of the last successful pipeline run and counts of
+  active, healthy and breaker-open sources. It answers HTTP 503 `degraded` when the last
+  successful run is more than 3 hours old or every active source's breaker is open, and exposes
+  only counts and timestamps.
+- **Security headers on both Workers.** HSTS, `nosniff`, a referrer policy, a permissions policy
+  and `X-Frame-Options: DENY` on every page, static file and API response, with a Content Security
+  Policy in report-only mode. The backend sends CORS headers only for GET requests to its public,
+  unsigned routes.
 - **Release process** ([docs/release-runbook.md](docs/release-runbook.md)). Each release is built
   from a clean, locked worktree at the exact commit that passed CI. The runbook covers read-only
   pre-checks, a D1 Time Travel bookmark taken just before deploying, a rollback target, smoke
@@ -204,8 +213,15 @@ necessarily the latest `main`.
   stops starting new articles at 40 of the 50 allowed outbound requests, at 600 of 1,000 internal
   (D1 and KV) requests, or after 7 minutes, so a large backlog takes several runs to drain. D1
   caps rows read per day; when the cap was exceeded once (2026-10-14), D1-backed endpoints
-  returned errors until the daily reset. `/api/v1/health` does not query D1, so it cannot show
-  this.
+  returned errors until the daily reset. `/api/v1/health` makes two small D1 reads and answers
+  HTTP 503 when D1 is unavailable.
+- **Content Security Policy is report-only.** Violations are not blocked yet, and no report
+  endpoint collects them.
+- **Rate-limit records keep client IP addresses.** `rate_limit_logs` stores the IP address used
+  for rate limiting and has no automatic deletion; the [Privacy page](https://frontend.ai-news-intelligence.workers.dev/privacy)
+  says so.
+- **The digest setting has no effect.** Settings offers a "Digest Frequency" choice, but the site
+  collects no email address and sends no email.
 - **Single environment.** There is no separate staging deployment. Local development uses
   emulated D1 and KV.
 
@@ -213,8 +229,8 @@ necessarily the latest `main`.
 
 - Measure the multi-source share over a few days with the new sources, then tune matching
   (shorter tokens such as "AI" or "EU", verb forms) with real but offline-checked examples.
-- A health endpoint that reports the last successful run and source states, for an external
-  uptime monitor.
+- Enforce the Content Security Policy after a period in report-only mode with no violations.
+- Delete old `rate_limit_logs` rows on a schedule, and remove or implement the digest setting.
 - Abort timed-out feed requests with an `AbortSignal`, instead of abandoning them.
 - A distinct run status for runs that complete with source warnings.
 - Handle a rare concurrent insert of the same article without failing that source's run.
