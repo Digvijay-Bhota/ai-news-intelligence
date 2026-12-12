@@ -988,7 +988,11 @@ clean, locked worktree pinned to the exact commit. Times are UTC.
 - Public endpoints were already slow from the operator's network before deploying: health 2–12 s,
   `/api/v1/sources` 2–16 s with one request timing out at 60 s, the frontend's `/api/events`
   2–8 s. Unrelated Cloudflare and GitHub endpoints answered in under 1 s, and D1 statements took
-  under 1 ms. The cause was not found.
+  under 1 ms. Diagnosed after the release: from the operator's location (India), `*.workers.dev`
+  was served from the Paris colo (`colo=CDG`), while `www.cloudflare.com` was served from Delhi.
+  Cloudflare's own `/cdn-cgi/trace` on the workers.dev hostnames, which runs no Worker code, took
+  0.7–13.6 s, and responses that touch no D1 (a 404, a CORS preflight) were as slow as health. The
+  delay is in the network path to the workers.dev edge, not in the Workers or D1.
 - D1 recovery bookmark captured at 2026-12-12T16:27:12Z, before deployment:
   `00000bb0-00000028-0000513f-e4adc47fec4e03b21f0d641e188299e3` (not restored).
 
@@ -1023,7 +1027,7 @@ Backend first, checked, then frontend. No `--env`. Rollback targets: backend
   `/sources`, `/privacy` and `/terms`: 14 of 14 loads HTTP 200 with no console errors, warnings or
   CSP report-only messages. `/sources` listed all 6 active sources with last fetch times.
 - Latency after deploying was in the same range as before (health 3–12 s, `/api/v1/sources`
-  2–21 s), so it was not caused by this release.
+  2–21 s), so it was not caused by this release (see the diagnosis above).
 - First runs on the new backend:
 
   | Job | Run (UTC) | Status | External (budget 40) | D1 + KV | Processed | Briefs |
