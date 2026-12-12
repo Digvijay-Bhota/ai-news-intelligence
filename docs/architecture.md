@@ -50,7 +50,12 @@ sequenceDiagram
   use `authenticateInternal`, which also checks a pipeline token. Health, the events list, topics,
   sources and the public community reads need no signature and are rate limited.
 - **Limits.** Rate limiting (`workers/src/utils/rate-limiter.ts`, counted in `rate_limit_logs`),
-  request body limits and CORS are applied in `workers/src/middleware/`.
+  request body limits and CORS are applied in `workers/src/middleware/`. CORS headers are sent only
+  for GET requests to the routes that need no signature (`workers/src/utils/cors.ts`); the
+  frontend uses the service binding, so no browser calls the signed routes directly.
+- **Response headers.** Every backend response carries HSTS, `X-Content-Type-Options`,
+  `Referrer-Policy`, `Permissions-Policy`, `X-Frame-Options: DENY` and a report-only CSP
+  (`workers/src/utils/security-headers.ts`).
 
 ## Hourly pipeline
 

@@ -29,6 +29,7 @@ import { NotFoundError, BadRequestError, ForbiddenError } from './utils/errors';
 import { authenticate, authenticateInternal, requireScopes, requireAuthenticatedUser, AuthContext } from './middleware/auth';
 import { applyPublicRateLimit, applyInternalRateLimit, rateLimitHeaders } from './middleware/rate-limit';
 import { applyCors, handleCorsPreflight } from './middleware/cors';
+import { withSecurityHeaders } from './utils/security-headers';
 import { parseBody } from './middleware/body-limit';
 import { createDbClient } from './db/client';
 import { withCache, generateCacheKey } from './utils/cache';
@@ -1164,6 +1165,10 @@ async function handlePatchCommunityProfile(request: Request, env: Env, auth: Aut
 // ─── Router ───────────────────────────────────────────────
 
 export async function route(request: Request, env: Env): Promise<Response> {
+  return withSecurityHeaders(await routeRequest(request, env));
+}
+
+async function routeRequest(request: Request, env: Env): Promise<Response> {
   const preflight = handleCorsPreflight(request, env);
   if (preflight) return preflight;
 
