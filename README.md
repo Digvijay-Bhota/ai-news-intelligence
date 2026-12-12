@@ -64,8 +64,12 @@ flowchart LR
    backoff instead of being fetched every hour.
 3. Feeds are fetched with a 20-second timeout and parsed. HTML entities in titles and summaries
    are decoded exactly once.
-4. New articles are found with batched, chunked lookups against D1, then stored.
-5. Gemini enriches each new article and matches it to an existing event or creates a new one.
+4. New articles are found with batched, chunked lookups against D1, then stored, at most 15 per
+   source per run; the rest wait for later runs.
+5. Clearly off-topic items (deals posts, gift guides, trailer-only items) are marked `filtered`.
+   Gemini enriches each remaining article, then matches each of its events against the active
+   events of the previous 72 hours that share enough words with it, or creates a new event.
+   Each run stops starting articles before it would pass the Workers Free per-run request limits.
 6. For active events, Gemini writes a grounded brief and, where possible, a narrative change
    summary and a cross-source claim comparison.
 7. The frontend Worker renders the pages. Its `/api/*` routes sign each request with HMAC and
@@ -185,21 +189,32 @@ necessarily the latest `main`.
 
 ## Limitations
 
-- **Three sources.** TechCrunch, The Verge and Ars Technica. As of December 2026, TechCrunch's feed
-  answers the Worker with HTTP 403. The circuit breaker backs it off and probes it every 6 hours.
-  Adding sources is a product decision.
-- **Few multi-source events.** With so few sources, about 7 percent of events with articles
-  have coverage from more than one source (165 of 2,338 on 2026-12-12). Claim comparisons and
-  cross-source views need several sources, so most events show a single perspective.
-- **Free-tier limits.** Production D1 is on the free tier, which caps rows read per day. When the
-  cap was exceeded once (2026-10-14), D1-backed endpoints returned errors until the daily reset.
-  `/api/v1/health` does not query D1, so it cannot show this.
+- **Six sources, five reachable.** TechCrunch, The Verge, Ars Technica, The Next Web,
+  SiliconANGLE and The Decoder (the last three added on 2026-12-12). TechCrunch's feed answers the
+  Worker with HTTP 403; the circuit breaker backs it off and probes it every 6 hours.
+- **Few multi-source events.** About 7 percent of active events have coverage from more than one
+  source (167 of 2,358 on 2026-12-12, right after the new sources were added). Matching now looks
+  at events from the previous 72 hours, but it only offers Gemini events that share at least two
+  content words with the new one, so paraphrased coverage of the same story can still be split.
+- **Single-source severity is capped.** An event with one source is shown at most `medium`
+  severity until a second source covers it; its stored severity is kept.
+- **Title-only relevance filter.** Deals posts, gift guides and trailer-only items are dropped by
+  conservative title rules; an unusual headline can be dropped or kept wrongly.
+- **Free-tier limits.** Production runs on the Workers Free plan and free D1. Each hourly run
+  stops starting new articles at 40 of the 50 allowed outbound requests, at 600 of 1,000 internal
+  (D1 and KV) requests, or after 7 minutes, so a large backlog takes several runs to drain. D1
+  caps rows read per day; when the cap was exceeded once (2026-10-14), D1-backed endpoints
+  returned errors until the daily reset. `/api/v1/health` does not query D1, so it cannot show
+  this.
 - **Single environment.** There is no separate staging deployment. Local development uses
   emulated D1 and KV.
 
 ## Roadmap
 
-- More sources, so that more events have cross-source coverage.
+- Measure the multi-source share over a few days with the new sources, then tune matching
+  (shorter tokens such as "AI" or "EU", verb forms) with real but offline-checked examples.
+- A health endpoint that reports the last successful run and source states, for an external
+  uptime monitor.
 - Abort timed-out feed requests with an `AbortSignal`, instead of abandoning them.
 - A distinct run status for runs that complete with source warnings.
 - Handle a rare concurrent insert of the same article without failing that source's run.
