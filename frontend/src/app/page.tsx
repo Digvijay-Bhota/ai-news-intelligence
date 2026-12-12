@@ -3,6 +3,9 @@ import { Feed } from '../components/Feed';
 import { FeedFilters } from '../components/FeedFilters';
 import { DailyBriefing } from '../components/DailyBriefing/DailyBriefing';
 import { SectionLabel, Divider } from '../components/Foundations';
+import { socialMetadata, SITE_NAME, SITE_DESCRIPTION } from '../lib/social-metadata';
+
+export const metadata = socialMetadata({ title: SITE_NAME, description: SITE_DESCRIPTION, path: '/' });
 
 export default function HomePage() {
   return (

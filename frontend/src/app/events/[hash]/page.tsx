@@ -1,4 +1,6 @@
 import React from 'react';
+import type { Metadata as NextMetadata } from 'next';
+import { headers } from 'next/headers';
 import Link from 'next/link';
 import { env } from 'cloudflare:workers';
 import { generateHmac } from '../../../utils/hmac';
@@ -11,6 +13,7 @@ import { SourceChip } from '../../../components/Editorial/SourceChip';
 import { CommunityDiscussion } from '../../../components/CommunityDiscussion';
 import { EventBriefCard } from '../../../components/EventBriefCard';
 import { ShareButton } from '../../../components/ShareButton';
+import { socialMetadata, eventShareDescription, SITE_DESCRIPTION } from '../../../lib/social-metadata';
 
 export const runtime = 'edge';
 
@@ -38,12 +41,60 @@ async function getEvent(hash: string): Promise<EventDetailResponse> {
   return res.json();
 }
 
+/**
+ * generateMetadata and the page both need the event, and vinext evaluates them
+ * concurrently outside React's request scope, so React's cache() does not
+ * share the result. The in-flight request is shared through a WeakMap keyed by
+ * this request's headers object, so it is never reused by another request.
+ */
+const inFlight = new WeakMap<object, Map<string, Promise<EventDetailResponse>>>();
+
+async function getEventOnce(hash: string): Promise<EventDetailResponse> {
+  let scope: object | null = null;
+  try {
+    scope = await headers();
+  } catch {
+    scope = null;
+  }
+  if (!scope) return getEvent(hash);
+  let perRequest = inFlight.get(scope);
+  if (!perRequest) {
+    perRequest = new Map();
+    inFlight.set(scope, perRequest);
+  }
+  let pending = perRequest.get(hash);
+  if (!pending) {
+    pending = getEvent(hash);
+    perRequest.set(hash, pending);
+  }
+  return pending;
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ hash: string }> }): Promise<NextMetadata> {
+  const { hash } = await params;
+  const path = `/events/${encodeURIComponent(hash)}`;
+  try {
+    const detail = await getEventOnce(hash);
+    if (detail?.success && detail.data) {
+      const { event, coverage } = detail.data;
+      return socialMetadata({
+        title: event.title,
+        description: eventShareDescription(coverage.total_articles, coverage.total_sources),
+        path,
+      });
+    }
+  } catch {
+    // Fall through to generic tags; the page itself shows the error state.
+  }
+  return { ...socialMetadata({ title: 'Event', description: SITE_DESCRIPTION, path }), robots: { index: false } };
+}
+
 export default async function EventPage({ params }: { params: Promise<{ hash: string }> }) {
   const { hash } = await params;
   let eventDetail: EventDetailResponse | undefined;
 
   try {
-    eventDetail = await getEvent(hash);
+    eventDetail = await getEventOnce(hash);
   } catch {
     return <div className="max-w-5xl mx-auto py-8"><ErrorState message="Failed to load the event." /></div>;
   }
