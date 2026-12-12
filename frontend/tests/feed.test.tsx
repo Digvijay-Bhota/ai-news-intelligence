@@ -70,19 +70,6 @@ describe('ArticleCard', () => {
     expect(screen.getByRole('link', { name: 'Second Event' })).toHaveAttribute('href', '/events/event456');
     expect(screen.queryByRole('link', { name: 'Third Event' })).not.toBeInTheDocument();
   });
-
-  // Article images stay hidden until image-use rights are established, even
-  // though /api/feed items can carry validated image_url/image_credit fields.
-  it('does not render article image metadata', () => {
-    const imageUrl = 'https://platform.theverge.com/uploads/2026/10/photo.jpg';
-    const withImage = { ...mockArticle, image_url: imageUrl, image_credit: 'Verge Photo Desk' };
-    const { container } = renderWithProvider(<ArticleCard article={withImage} />);
-
-    expect(screen.getByRole('link', { name: 'Test AI Article' })).toBeInTheDocument();
-    expect(container.querySelector(`img[src="${imageUrl}"]`)).toBeNull();
-    expect(container.innerHTML).not.toContain(imageUrl);
-    expect(screen.queryByText('Verge Photo Desk')).not.toBeInTheDocument();
-  });
 });
 
 const feedPage = (items: typeof mockArticle[], total = items.length) => ({

@@ -1,81 +1,132 @@
 @import "tailwindcss";
 
+/*
+ * Theme tokens. Light is the base set; dark is declared twice with identical
+ * values: once for "Auto" (no data-theme attribute, device setting wins) and
+ * once for an explicit choice (data-theme="dark"). tests/theme-tokens.test.ts
+ * keeps the two dark blocks identical and checks WCAG AA for every text pair.
+ * The header toggle sets data-theme only for an explicit Light/Dark choice;
+ * a script in <head> applies the stored choice before first paint.
+ */
 :root {
   color-scheme: light dark;
 
-  --color-paper: #f9f9f8;
+  --color-paper: #f6f5f1;
   --color-surface: #ffffff;
-  --color-surface-subtle: #f1f1ee;
-  --color-ink: #0f0f0f;
-  --color-charcoal: #262624;
-  --color-slate: #52524e;
-  --color-muted: #666660;
-  --color-border: #8a8a84;
-  --color-divider: #d4d4ce;
-  --color-skeleton: #d6d6d0;
+  --color-surface-subtle: #eeede8;
+  --color-ink: #1a1a18;
+  --color-charcoal: #2c2c29;
+  --color-slate: #54544f;
+  --color-muted: #62625c;
+  --color-border: #86867f;
+  --color-divider: #dcdad3;
+  --color-skeleton: #dedcd5;
 
-  --color-accent: #1155cc;
-  --color-accent-solid: #1155cc;
-  --color-accent-solid-hover: #0d47b3;
-  --color-accent-soft: #eaf1fd;
-  --color-accent-border: #4176dc;
+  --color-accent: #1a56c4;
+  --color-accent-solid: #1a56c4;
+  --color-accent-solid-hover: #1447a8;
+  --color-accent-soft: #e8effb;
+  --color-accent-border: #4a78d6;
 
-  --color-developing: #9a4d00;
-  --color-developing-soft: #fef3c7;
+  --color-developing: #8f4a00;
+  --color-developing-soft: #fcf1d6;
   --color-developing-border: #b45309;
 
-  --color-breaking: #b91c1c;
-  --color-breaking-soft: #fee2e2;
+  --color-breaking: #a62020;
+  --color-breaking-soft: #fbe6e4;
   --color-breaking-border: #dc2626;
 
-  --color-positive: #157137;
-  --color-positive-soft: #dcfce7;
+  --color-positive: #166534;
+  --color-positive-soft: #e0f4e6;
   --color-positive-border: #16a34a;
 
   --color-synthesis: #6d28d9;
-  --color-synthesis-soft: #f3e8ff;
+  --color-synthesis-soft: #f1e9fd;
   --color-synthesis-border: #8b5cf6;
 
   --color-on-solid: #ffffff;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --color-paper: #0f0f10;
-    --color-surface: #18181b;
-    --color-surface-subtle: #242429;
-    --color-ink: #f7f7f5;
-    --color-charcoal: #e4e4df;
-    --color-slate: #b0b0aa;
-    --color-muted: #969690;
-    --color-border: #6f6f76;
-    --color-divider: #323238;
-    --color-skeleton: #35353c;
+  :root:not([data-theme="light"]) {
+    --color-paper: #131315;
+    --color-surface: #1b1b1f;
+    --color-surface-subtle: #26262b;
+    --color-ink: #f4f4f1;
+    --color-charcoal: #e3e3de;
+    --color-slate: #b3b3ad;
+    --color-muted: #9a9a94;
+    --color-border: #75757c;
+    --color-divider: #34343a;
+    --color-skeleton: #36363d;
 
-    --color-accent: #68abff;
+    --color-accent: #7ab4ff;
     --color-accent-solid: #2563eb;
     --color-accent-solid-hover: #1d4ed8;
-    --color-accent-soft: #162744;
+    --color-accent-soft: #1a2a48;
     --color-accent-border: #4e8df5;
 
     --color-developing: #fbbf24;
-    --color-developing-soft: #2c2008;
+    --color-developing-soft: #2c2410;
     --color-developing-border: #d99018;
 
     --color-breaking: #fca5a5;
-    --color-breaking-soft: #381518;
+    --color-breaking-soft: #3a191c;
     --color-breaking-border: #ef5350;
 
     --color-positive: #4ade80;
-    --color-positive-soft: #0f2c1a;
+    --color-positive-soft: #12301f;
     --color-positive-border: #28b45c;
 
     --color-synthesis: #c4b5fd;
-    --color-synthesis-soft: #271a45;
+    --color-synthesis-soft: #2a1d48;
     --color-synthesis-border: #9f85f7;
 
     --color-on-solid: #ffffff;
   }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --color-paper: #131315;
+  --color-surface: #1b1b1f;
+  --color-surface-subtle: #26262b;
+  --color-ink: #f4f4f1;
+  --color-charcoal: #e3e3de;
+  --color-slate: #b3b3ad;
+  --color-muted: #9a9a94;
+  --color-border: #75757c;
+  --color-divider: #34343a;
+  --color-skeleton: #36363d;
+
+  --color-accent: #7ab4ff;
+  --color-accent-solid: #2563eb;
+  --color-accent-solid-hover: #1d4ed8;
+  --color-accent-soft: #1a2a48;
+  --color-accent-border: #4e8df5;
+
+  --color-developing: #fbbf24;
+  --color-developing-soft: #2c2410;
+  --color-developing-border: #d99018;
+
+  --color-breaking: #fca5a5;
+  --color-breaking-soft: #3a191c;
+  --color-breaking-border: #ef5350;
+
+  --color-positive: #4ade80;
+  --color-positive-soft: #12301f;
+  --color-positive-border: #28b45c;
+
+  --color-synthesis: #c4b5fd;
+  --color-synthesis-soft: #2a1d48;
+  --color-synthesis-border: #9f85f7;
+
+  --color-on-solid: #ffffff;
 }
 
 @theme inline {
@@ -184,7 +235,25 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  .source-favicon {
+  :root:not([data-theme="light"]) .source-favicon {
     mix-blend-mode: normal;
   }
+}
+
+:root[data-theme="dark"] .source-favicon {
+  mix-blend-mode: normal;
+}
+
+/*
+ * Placeholder tile for a story without an image: a soft wash tinted by
+ * category. --tile-h and --tile-h2 are hues set per category by StoryCard.
+ * light-dark() follows the resolved color-scheme set above.
+ */
+.story-tile {
+  background: linear-gradient(
+    135deg,
+    light-dark(hsl(var(--tile-h) 40% 91%), hsl(var(--tile-h) 22% 18%)),
+    light-dark(hsl(var(--tile-h2) 36% 86%), hsl(var(--tile-h2) 20% 13%))
+  );
+  color: light-dark(hsl(var(--tile-h) 32% 27%), hsl(var(--tile-h) 34% 80%));
 }

@@ -126,20 +126,20 @@ function StoryMetaRow({ story, lead, position }: { story: BriefingStory; lead: b
           </span>
 
           {lead && (
-            <span className="rounded bg-ink px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-paper">
+            <span className="rounded-full bg-ink px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-paper">
               Lead story
             </span>
           )}
 
           {story.isCritical && (
-            <span className="inline-flex items-center gap-1 rounded border border-breaking-border bg-breaking-soft px-1.5 py-0.5 font-bold uppercase tracking-wider text-breaking">
-              <span className="h-1.5 w-1.5 rounded-full bg-breaking" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1 rounded-full border border-developing-border bg-developing-soft px-2 py-0.5 font-bold uppercase tracking-wider text-developing">
+              <span className="h-1.5 w-1.5 rounded-full bg-developing" aria-hidden="true" />
               Critical
             </span>
           )}
 
           {story.isDeveloping && (
-            <span className="inline-flex items-center gap-1 rounded border border-developing-border bg-developing-soft px-1.5 py-0.5 font-bold uppercase tracking-wider text-developing">
+            <span className="inline-flex items-center gap-1 rounded-full border border-developing-border bg-developing-soft px-2 py-0.5 font-bold uppercase tracking-wider text-developing">
               <span className="h-1.5 w-1.5 rounded-full bg-developing" aria-hidden="true" />
               Developing
             </span>
@@ -227,13 +227,7 @@ export function BriefingStoryCard({ story, lead = false, position }: { story: Br
   const titleId = `briefing-story-${story.hash}`;
   const HeadingTag = lead ? 'h2' : 'h3';
 
-  const cardAccentBorder = story.isCritical
-    ? 'border-t-2 border-t-breaking'
-    : story.isDeveloping
-      ? 'border-t-2 border-t-developing'
-      : lead
-        ? 'border-t-2 border-t-ink'
-        : '';
+  const cardAccentBorder = story.isCritical || story.isDeveloping ? 'border-t-2 border-t-developing' : '';
 
   if (lead) {
     const notice = getBriefUpdateNotice(
@@ -248,7 +242,7 @@ export function BriefingStoryCard({ story, lead = false, position }: { story: Br
     return (
       <article
         aria-labelledby={titleId}
-        className={`group flex flex-col overflow-hidden rounded-lg border border-border ${cardAccentBorder} bg-surface transition-colors motion-reduce:transition-none hover:border-ink focus-within:border-ink lg:grid lg:grid-cols-12 ${
+        className={`group flex flex-col overflow-hidden rounded-2xl border border-divider ${cardAccentBorder} bg-surface shadow-sm transition-colors motion-reduce:transition-none hover:border-border focus-within:border-border lg:grid lg:grid-cols-12 ${
           hasSidebarContent ? 'lg:grid-rows-[auto_1fr]' : ''
         }`}
       >
@@ -335,7 +329,7 @@ export function BriefingStoryCard({ story, lead = false, position }: { story: Br
   return (
     <article
       aria-labelledby={titleId}
-      className={`group flex min-w-0 flex-col overflow-hidden rounded-lg border border-border ${cardAccentBorder} bg-surface transition-colors motion-reduce:transition-none hover:border-ink focus-within:border-ink`}
+      className={`group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-divider ${cardAccentBorder} bg-surface shadow-sm transition-colors motion-reduce:transition-none hover:border-border focus-within:border-border`}
     >
       <StoryVisual
         seed={story.topics[0] ?? story.hash}

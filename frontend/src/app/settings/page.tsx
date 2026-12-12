@@ -35,6 +35,8 @@ export default function SettingsPage() {
 
   const [prefTopics, setPrefTopics] = useState<string[]>([]);
   const [prefSources, setPrefSources] = useState<string[]>([]);
+  // The email digest does not exist yet (nothing collects addresses or sends mail), so its
+  // options are hidden. The stored value is loaded and sent back unchanged on save.
   const [digestFreq, setDigestFreq] = useState<string>('daily');
 
   const [profile, setProfile] = useState<CommunityProfile | null>(null);
@@ -232,20 +234,6 @@ export default function SettingsPage() {
             ))}
             {sources.length === 0 && <p className="text-slate text-sm">No sources available.</p>}
           </div>
-        </section>
-
-        <section>
-          <h2 className="text-xl font-semibold text-ink mb-4">Digest Frequency</h2>
-          <select
-            value={digestFreq}
-            onChange={e => setDigestFreq(e.target.value)}
-            className="mt-1 block w-full pl-3 pr-10 py-2.5 text-base border border-border bg-surface text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent sm:text-sm rounded-md"
-          >
-            <option value="realtime">Real-time (As it happens)</option>
-            <option value="daily">Daily Digest</option>
-            <option value="weekly">Weekly Digest</option>
-            <option value="none">No Emails</option>
-          </select>
         </section>
 
         <div className="pt-6 border-t border-divider">

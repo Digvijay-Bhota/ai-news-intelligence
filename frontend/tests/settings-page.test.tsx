@@ -144,3 +144,29 @@ describe('Settings community profile', () => {
     expect(screen.getByRole('textbox')).toHaveValue('Bad<Name>');
   });
 });
+
+describe('Settings email digest', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('hides Digest Frequency until the digest exists, and saves the stored value unchanged', async () => {
+    let saved: Record<string, unknown> | null = null;
+    serve({
+      ...loadRoutes(() => json({ success: false, error: 'Authenticated user identity required' }, 401)),
+      'POST /api/preferences': (init) => {
+        saved = JSON.parse(String(init?.body));
+        return json({ success: true });
+      },
+    });
+    await renderLoaded();
+
+    expect(screen.queryByRole('heading', { name: 'Digest Frequency' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Digest|No Emails/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save Preferences' }));
+    await waitFor(() => expect(saved).not.toBeNull());
+    expect(saved).toMatchObject({ preferred_topics: ['robotics'], digest_frequency: 'daily' });
+  });
+});
