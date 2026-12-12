@@ -959,4 +959,82 @@ targets: backend `3274b92b-1a59-4fc1-90d0-4faf5b818be6` (see E); for the sources
   per run while the backlog lasts, bounded by the 40-request budget.
 - No D1 Time Travel restore or rollback was required.
 
+### 2026-12-12 — release of `74f51bacd446d5b73048fc0f481b30b0fe7d78ce` (release 9)
+
+Released PRs #64 (health endpoint), #66 (backend security headers and CORS), #65 (frontend
+security headers), #67 (About, Sources, Privacy and Terms pages) and #68 (sharing metadata,
+robots.txt and sitemap). Backend and frontend; no migration (`d1/` unchanged since release 8).
+Workers CI (64/64 test files, 983 tests; ledger 4/64) and Frontend CI (build guard: 176 files)
+passed on the exact commit (push to `main`). Deployed manually with Wrangler 3.114.17 from a
+clean, locked worktree pinned to the exact commit. Times are UTC.
+
+**Source and pre-release state** (read-only):
+
+- Commit `74f51bacd446d5b73048fc0f481b30b0fe7d78ce`. PRs merged to `main` since release 8
+  (`e8dd950`), in order:
+
+  | PR | Merge commit | Change |
+  |---|---|---|
+  | #63 | `72fbdcd20b5d51ba35c79e85a732fd69dda12714` | Docs only: record of release 8; README |
+  | #64 | `072bf7b843c478298f3e393fdc1d40d98c41607a` | `/api/v1/health` reports the deployed version, the last successful pipeline run and active/healthy/breaker-open source counts; HTTP 503 `degraded` when that run is older than 3 hours, every active source's breaker is open, or D1 is unavailable; `[version_metadata]` binding |
+  | #66 | `651b4f6c50c9b8a976644b684c2a15279a895d0c` | Security headers on every backend response (CSP report-only); CORS headers only for GET to the public, unsigned routes |
+  | #65 | `b4015bbfe8633a84e9632d03726d83b3bd4cdc71` | Security headers on frontend pages (`next.config.ts`) and static files (`public/_headers`, which also keeps the immutable cache rule for `/_next/static/*`); CSP report-only |
+  | #67 | `af45f1e878f6a06a054153614491c50d0a6b3f82` | `/about`, `/sources`, `/privacy`, `/terms`; footer links, including "Contact and takedown" to GitHub issues; event cards link to the event's source list |
+  | #68 | `74f51bacd446d5b73048fc0f481b30b0fe7d78ce` | Open Graph and Twitter tags for home, `/intelligence` and event pages; `/robots.txt` and `/sitemap.xml` |
+
+- Before deploy, backend served `518198d1-0a36-4865-9c73-44806a6e686b` and frontend
+  `b80f0415-bd9b-460b-9601-6df546988405`, each at 100%. Jobs `5882` to `5885` `completed`, one
+  TechCrunch warning each.
+- Public endpoints were already slow from the operator's network before deploying: health 2–12 s,
+  `/api/v1/sources` 2–16 s with one request timing out at 60 s, the frontend's `/api/events`
+  2–8 s. Unrelated Cloudflare and GitHub endpoints answered in under 1 s, and D1 statements took
+  under 1 ms. The cause was not found.
+- D1 recovery bookmark captured at 2026-12-12T16:27:12Z, before deployment:
+  `00000bb0-00000028-0000513f-e4adc47fec4e03b21f0d641e188299e3` (not restored).
+
+**Changes and deployment**:
+
+| Step | Time (UTC) | Before | After |
+|---|---|---|---|
+| Backend deploy | 16:27:15 | `518198d1-0a36-4865-9c73-44806a6e686b` | `9a76c716-2c5c-4724-989b-d133914cb175` (100%) |
+| Frontend build and deploy | 16:28:57 / 16:29:15 | `b80f0415-bd9b-460b-9601-6df546988405` | `f0ca5839-db7b-4a4e-a848-aab76535f0df` (100%) |
+
+Backend first, checked, then frontend. No `--env`. Rollback targets: backend
+`518198d1-0a36-4865-9c73-44806a6e686b`, frontend `b80f0415-bd9b-460b-9601-6df546988405` (see E).
+
+**Verification after deployment**:
+
+- `GET /api/v1/health` HTTP 200 `healthy`, `Cache-Control: no-store`: version
+  `9a76c716-…`, last successful run 16:01:47, sources 6 active, 5 healthy, 1 breaker open
+  (TechCrunch). Only counts and timestamps are returned.
+- Backend security headers (HSTS, `nosniff`, `Referrer-Policy`, `Permissions-Policy`,
+  `X-Frame-Options`, CSP report-only) present. CORS: public `GET /api/v1/topics` from another
+  origin got `Access-Control-Allow-Origin: *` and methods `GET, OPTIONS`; a preflight for
+  `POST /api/v1/saved` got 204 with no CORS headers; unsigned `GET /api/v1/feed` got 401 with no
+  CORS headers.
+- Frontend: `/`, `/intelligence`, `/events`, `/topics`, `/about`, `/sources`, `/privacy`,
+  `/terms`, `/robots.txt` and `/sitemap.xml` HTTP 200. The six headers are on pages and on a
+  `/_next/static/` file, which kept `Cache-Control: public, max-age=31536000, immutable`. The
+  footer has all five links. Open Graph `og:title` and `og:url` on home and `/intelligence`; an
+  event page had its title, a coverage description ("2 articles across 2 sources") and
+  `twitter:card` `summary`. The sitemap listed 58 URLs; robots.txt disallows `/api/`, `/article/`,
+  `/foryou`, `/saved` and `/settings`.
+- Browser check (Chromium, light and dark) of `/`, `/intelligence`, one event page, `/about`,
+  `/sources`, `/privacy` and `/terms`: 14 of 14 loads HTTP 200 with no console errors, warnings or
+  CSP report-only messages. `/sources` listed all 6 active sources with last fetch times.
+- Latency after deploying was in the same range as before (health 3–12 s, `/api/v1/sources`
+  2–21 s), so it was not caused by this release.
+- First runs on the new backend:
+
+  | Job | Run (UTC) | Status | External (budget 40) | D1 + KV | Processed | Briefs |
+  |---|---|---|---|---|---|---|
+  | `5886` | 17:00:07–17:01:21 (74 s) | `completed` | 20 | 245 + 15 | 10 of 10 | 5 events checked, 0 regenerated |
+  | `5887` | 18:00:08–18:00:41 (33 s) | `completed` | 18 | 157 + 10 | 3 of 3 | 5 events checked, 3 regenerated |
+
+- After `5886`: health's `last_success_at` matched the run's completion; 2,964 `articles_raw`,
+  0 pending (the release 8 backlog has drained).
+  Warnings held only TechCrunch: its 18:00 probe still answered `Forbidden` (684 consecutive
+  failures), so the breaker stays open and probes every 6 hours.
+- No D1 Time Travel restore or rollback was required.
+
 Record each future release here in the same form.
