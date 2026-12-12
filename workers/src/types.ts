@@ -63,6 +63,8 @@ export interface Env {
   TIMESTAMP_HEADER: string;
   REPLAY_WINDOW_SECONDS: string;
   VERSION?: string;
+  /** Workers version metadata (`[version_metadata]` in wrangler.toml); absent in tests. */
+  CF_VERSION_METADATA?: { id?: string; tag?: string; timestamp?: string };
 }
 
 // ─── Entities ──────────────────────────────────────────────

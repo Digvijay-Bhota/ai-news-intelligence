@@ -25,7 +25,7 @@ import type {
   ChangeSummary, NarrativeDelta, NarrativeDeltaMetadata, ClaimComparison, ClaimComparisonMetadata,
   FollowTargetType
 } from './types';
-import { NotFoundError, BadRequestError, ForbiddenError } from './utils/errors';
+import { NotFoundError, BadRequestError, ForbiddenError, RateLimitError } from './utils/errors';
 import { authenticate, authenticateInternal, requireScopes, requireAuthenticatedUser, AuthContext } from './middleware/auth';
 import { applyPublicRateLimit, applyInternalRateLimit, rateLimitHeaders } from './middleware/rate-limit';
 import { applyCors, handleCorsPreflight } from './middleware/cors';
@@ -41,6 +41,7 @@ import { generateAndSaveNarrativeDelta } from './tasks/narrative-delta-generator
 import { generateAndSaveClaimComparisons } from './tasks/claim-comparison-generator';
 import { capSeverity } from './utils/severity';
 import { categoryForTopics } from './utils/categories';
+import { evaluateHealth, deploymentInfo, type HealthSnapshot } from './utils/health';
 
 // ─── Response Helpers ─────────────────────────────────────
 
@@ -98,13 +99,24 @@ async function buildFeedItemsBatch(db: ReturnType<typeof createDbClient>, articl
 
 // ─── Public Handlers ──────────────────────────────────────
 
-async function handleHealth(_request: Request, env: Env): Promise<Response> {
-  return success({
-    status: 'healthy',
+async function handleHealth(_request: Request, env: Env, rateHeaders: Record<string, string>): Promise<Response> {
+  const now = Math.floor(Date.now() / 1000);
+  let snapshot: HealthSnapshot | null = null;
+  try {
+    snapshot = await createDbClient(env).getHealthSnapshot();
+  } catch (err) {
+    console.error(JSON.stringify({ msg: 'health_snapshot_failed', error: err instanceof Error ? err.name : 'unknown' }));
+  }
+  const report = evaluateHealth(snapshot, now);
+  const body = {
+    ...report,
     version: env.VERSION ?? '0.8.0',
-    timestamp: Math.floor(Date.now() / 1000),
+    deployment: deploymentInfo(env.CF_VERSION_METADATA),
+    timestamp: now,
     environment: env.ENVIRONMENT ?? 'development',
-  });
+  };
+  const healthy = report.status === 'healthy';
+  return json({ success: healthy, data: body }, healthy ? 200 : 503, { ...rateHeaders, 'Cache-Control': 'no-store' });
 }
 async function handleGetArticleDetail(_request: Request, env: Env, id: number): Promise<Response> {
   const cacheKey = generateCacheKey('article_detail', { id });
@@ -1180,9 +1192,16 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
 
     // Health (no auth)
     if (path === '/api/v1/health' && request.method === 'GET') {
-      const rateInfo = await applyPublicRateLimit(request, '/api/v1/health', env);
-      response = await handleHealth(request, env);
-      return applyCors(request, response, env, rateLimitHeaders(rateInfo));
+      // The health check must answer even when D1 cannot be used, so a failing
+      // rate-limit write is skipped here; an exceeded limit still returns 429.
+      let rateHeaders: Record<string, string> = {};
+      try {
+        rateHeaders = rateLimitHeaders(await applyPublicRateLimit(request, '/api/v1/health', env));
+      } catch (err) {
+        if (err instanceof RateLimitError) throw err;
+      }
+      response = await handleHealth(request, env, rateHeaders);
+      return applyCors(request, response, env);
     }
 
     const articleMatch = path.match(/^\/api\/v1\/articles\/(\d+)$/);
