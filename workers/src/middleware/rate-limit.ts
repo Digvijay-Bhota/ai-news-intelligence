@@ -3,7 +3,7 @@
  */
 
 import type { Env } from '../types';
-import { checkPublicRateLimit, checkInternalRateLimit } from '../utils/rate-limiter';
+import { checkPublicRateLimit, checkInternalRateLimit, checkClientRateLimit } from '../utils/rate-limiter';
 
 export interface RateLimitInfo {
   limit: number;
@@ -17,6 +17,18 @@ export async function applyPublicRateLimit(
   env: Env
 ): Promise<RateLimitInfo> {
   const result = await checkPublicRateLimit(request, endpoint, env);
+  return { limit: result.limit, remaining: result.remaining, resetAt: result.resetAt };
+}
+
+/** Per-client limit with its own window and maximum (e.g. 3 per hour). */
+export async function applyClientRateLimit(
+  request: Request,
+  endpoint: string,
+  windowSeconds: number,
+  maxRequests: number,
+  env: Env
+): Promise<RateLimitInfo> {
+  const result = await checkClientRateLimit(request, endpoint, windowSeconds, maxRequests, env);
   return { limit: result.limit, remaining: result.remaining, resetAt: result.resetAt };
 }
 
