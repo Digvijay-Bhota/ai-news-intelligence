@@ -70,6 +70,8 @@ describe('backend CORS', () => {
     expect(isCorsEligible(pre('GET', '/api/v1/events'))).toBe(true);
     expect(isCorsEligible(pre('POST', '/api/v1/events'))).toBe(false);
     expect(isCorsEligible(pre('GET', '/api/v1/saved'))).toBe(false);
+    expect(isCorsEligible(pre('get', '/api/v1/events'))).toBe(true);
+    expect(isCorsEligible(pre('post', '/api/v1/events'))).toBe(false);
   });
 
   it('sends Allow-Origin * with GET only and no allowed request headers on a public route', () => {

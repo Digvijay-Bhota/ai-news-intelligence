@@ -47,7 +47,7 @@ const PUBLIC_READ_PATHS: RegExp[] = [
  * read-only route.
  */
 export function isCorsEligible(request: Request): boolean {
-  const method = request.method === 'OPTIONS' ? request.headers.get('Access-Control-Request-Method') ?? 'GET' : request.method;
+  const method = (request.method === 'OPTIONS' ? request.headers.get('Access-Control-Request-Method') ?? 'GET' : request.method).toUpperCase();
   if (method !== 'GET' && method !== 'HEAD') return false;
   const { pathname } = new URL(request.url);
   return PUBLIC_READ_PATHS.some((re) => re.test(pathname));
