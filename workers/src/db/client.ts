@@ -7,6 +7,7 @@ import { getEventFreshness } from '../utils/freshness';
 import { RankingEvent, FollowContext, rankEvents, RankingFreshness } from '../utils/ranking';
 import { evaluateEventDelta } from '../utils/change-engine';
 import { countedD1 } from './query-counter';
+import type { MatchCandidateEvent } from '../tasks/event-candidates';
 
 /** D1 allows at most 100 bound parameters per statement; IN-list lookups use chunks of this size. */
 export const D1_IN_LIST_CHUNK_SIZE = 90;
@@ -636,6 +637,38 @@ export class DbClient {
       .prepare('INSERT OR IGNORE INTO article_events (article_raw_id, event_id, relevance_score) VALUES (?1, ?2, ?3)')
       .bind(article_raw_id, event_id, relevance_score)
       .run();
+  }
+
+  /**
+   * Active events with at least one article published at or after `since`
+   * (Unix seconds), most recently active first, with up to five of those
+   * articles' titles (in no particular order). Candidates for event matching; see tasks/event-candidates.ts.
+   *
+   * The CROSS JOINs fix the join order so the query starts from the
+   * published_at index on articles_raw: it reads the window's articles, not
+   * every active event (production, 2026-12-12: 636 rows read for a 72-hour
+   * window, against 12,237 for getRecentActiveEvents(30)).
+   */
+  async getEventMatchCandidates(since: number, limit: number): Promise<MatchCandidateEvent[]> {
+    const r = await this.db
+      .prepare(
+        `SELECT e.id, e.event_hash, e.title, e.description, e.severity,
+                MAX(a.published_at) AS last_published_at,
+                GROUP_CONCAT(a.title, char(31)) AS headlines
+         FROM articles_raw a
+         CROSS JOIN article_events ae ON ae.article_raw_id = a.id
+         CROSS JOIN events e ON e.id = ae.event_id
+         WHERE a.published_at >= ?1 AND e.status = 'active'
+         GROUP BY e.id
+         ORDER BY last_published_at DESC, e.id DESC
+         LIMIT ?2`
+      )
+      .bind(since, limit)
+      .all<{ id: number; event_hash: string; title: string; description: string | null; severity: string; last_published_at: number; headlines: string | null }>();
+    return (r.results ?? []).map(({ headlines, last_published_at: _l, ...event }) => ({
+      ...event,
+      headlines: headlines ? headlines.split('\u001f').filter((h) => h.length > 0).slice(0, 5) : [],
+    }));
   }
 
   async getRecentActiveEvents(limit: number): Promise<{ id: number; event_hash: string; title: string; description: string | null; severity: string }[]> {

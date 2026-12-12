@@ -31,7 +31,7 @@ describe('Article Processor', () => {
       getTopicBySlug: vi.fn().mockResolvedValue(null),
       createTopic: vi.fn().mockResolvedValue(20),
       linkArticleTopic: vi.fn(),
-      getRecentActiveEvents: vi.fn().mockResolvedValue([]),
+      getEventMatchCandidates: vi.fn().mockResolvedValue([]),
       getEventByHash: vi.fn().mockResolvedValue(null),
       createEvent: vi.fn().mockResolvedValue(30),
       linkArticleEvent: vi.fn(),
@@ -150,7 +150,7 @@ describe('Article Processor', () => {
       getTopicBySlug: vi.fn().mockResolvedValue(null),
       createTopic: vi.fn().mockResolvedValue(20),
       linkArticleTopic: vi.fn(),
-      getRecentActiveEvents: vi.fn().mockResolvedValue([]),
+      getEventMatchCandidates: vi.fn().mockResolvedValue([]),
       getEventByHash: vi.fn().mockResolvedValue(null),
       createEvent: vi.fn().mockResolvedValue(30),
       linkArticleEvent: vi.fn(),
@@ -180,7 +180,7 @@ describe('Article Processor', () => {
       getTopicBySlug: vi.fn().mockResolvedValue(null),
       createTopic: vi.fn().mockResolvedValue(20),
       linkArticleTopic: vi.fn(),
-      getRecentActiveEvents: vi.fn().mockResolvedValue([{ id: 99, event_hash: 'abc', title: 'Old Title', description: 'Old desc', severity: 'high' }]),
+      getEventMatchCandidates: vi.fn().mockResolvedValue([{ id: 99, event_hash: 'abc', title: 'Acme robot recall', description: 'Acme recalls home robots', severity: 'high', headlines: [] }]),
       getEventByHash: vi.fn().mockResolvedValue(null),
       createEvent: vi.fn().mockResolvedValue(30),
       linkArticleEvent: vi.fn(),
@@ -193,7 +193,7 @@ describe('Article Processor', () => {
     const mockEnrichment = {
       summary: 'summary',
       topics: [],
-      events: [{ title: 'New Title', description: 'New desc', severity: 'high' }]
+      events: [{ title: 'Acme robot recall widens', description: 'Acme recalls more home robots', severity: 'high' }]
     };
     vi.spyOn(geminiModule, 'generateEnrichment').mockResolvedValue(mockEnrichment as any);
     vi.spyOn(geminiModule, 'matchEventToCluster').mockResolvedValue({ match: true, event_id: 99 });
@@ -217,7 +217,7 @@ describe('Article Processor', () => {
       getTopicBySlug: vi.fn().mockResolvedValue(null),
       createTopic: vi.fn().mockResolvedValue(20),
       linkArticleTopic: vi.fn(),
-      getRecentActiveEvents: vi.fn().mockResolvedValue([{ id: 99, event_hash: 'abc', title: 'Old Title', description: 'Old desc', severity: 'high' }]),
+      getEventMatchCandidates: vi.fn().mockResolvedValue([{ id: 99, event_hash: 'abc', title: 'Acme robot recall', description: 'Acme recalls home robots', severity: 'high', headlines: [] }]),
       getEventByHash: vi.fn().mockResolvedValue(null),
       createEvent: vi.fn().mockResolvedValue(30),
       linkArticleEvent: vi.fn(),
@@ -230,7 +230,7 @@ describe('Article Processor', () => {
     const mockEnrichment = {
       summary: 'summary',
       topics: [],
-      events: [{ title: 'New Title', description: 'New desc', severity: 'high' }]
+      events: [{ title: 'Acme robot recall widens', description: 'Acme recalls more home robots', severity: 'high' }]
     };
     vi.spyOn(geminiModule, 'generateEnrichment').mockResolvedValue(mockEnrichment as any);
     vi.spyOn(geminiModule, 'matchEventToCluster').mockResolvedValue({ match: false, event_id: null });
@@ -254,7 +254,7 @@ describe('Article Processor', () => {
       getTopicBySlug: vi.fn().mockResolvedValue(null),
       createTopic: vi.fn().mockResolvedValue(20),
       linkArticleTopic: vi.fn(),
-      getRecentActiveEvents: vi.fn().mockResolvedValue([{ id: 99, event_hash: 'abc', title: 'Old Title', description: 'Old desc', severity: 'high' }]),
+      getEventMatchCandidates: vi.fn().mockResolvedValue([{ id: 99, event_hash: 'abc', title: 'Acme robot recall', description: 'Acme recalls home robots', severity: 'high', headlines: [] }]),
       getEventByHash: vi.fn().mockResolvedValue(null),
       createEvent: vi.fn().mockResolvedValue(30),
       linkArticleEvent: vi.fn(),
@@ -267,7 +267,7 @@ describe('Article Processor', () => {
     const mockEnrichment = {
       summary: 'summary',
       topics: [],
-      events: [{ title: 'New Title', description: 'New desc', severity: 'high' }]
+      events: [{ title: 'Acme robot recall widens', description: 'Acme recalls more home robots', severity: 'high' }]
     };
     vi.spyOn(geminiModule, 'generateEnrichment').mockResolvedValue(mockEnrichment as any);
     vi.spyOn(geminiModule, 'matchEventToCluster').mockRejectedValue(new Error('AI matching failed'));
@@ -291,7 +291,7 @@ describe('Article Processor', () => {
       getTopicBySlug: vi.fn().mockResolvedValue(null),
       createTopic: vi.fn().mockResolvedValue(20),
       linkArticleTopic: vi.fn(),
-      getRecentActiveEvents: vi.fn().mockResolvedValue([{ id: 99, event_hash: 'abc', title: 'Old Title', description: 'Old desc', severity: 'high' }]),
+      getEventMatchCandidates: vi.fn().mockResolvedValue([{ id: 99, event_hash: 'abc', title: 'Acme robot recall', description: 'Acme recalls home robots', severity: 'high', headlines: [] }]),
       getEventByHash: vi.fn().mockResolvedValue(null),
       createEvent: vi.fn().mockResolvedValue(30),
       linkArticleEvent: vi.fn(),
@@ -304,7 +304,7 @@ describe('Article Processor', () => {
     const mockEnrichment = {
       summary: 'summary',
       topics: [],
-      events: [{ title: 'New Title', description: 'New desc', severity: 'high' }]
+      events: [{ title: 'Acme robot recall widens', description: 'Acme recalls more home robots', severity: 'high' }]
     };
     vi.spyOn(geminiModule, 'generateEnrichment').mockResolvedValue(mockEnrichment as any);
     vi.spyOn(geminiModule, 'matchEventToCluster').mockResolvedValue({ match: true, event_id: 12345 });
@@ -350,7 +350,7 @@ describe('Article Processor', () => {
       getTopicBySlug: vi.fn().mockResolvedValue(null),
       createTopic: vi.fn().mockResolvedValue(20),
       linkArticleTopic: vi.fn(),
-      getRecentActiveEvents: vi.fn().mockResolvedValue([]),
+      getEventMatchCandidates: vi.fn().mockResolvedValue([]),
       getEventByHash: vi.fn().mockResolvedValue(null),
       createEvent: vi.fn().mockResolvedValue(30),
       linkArticleEvent: vi.fn(),
