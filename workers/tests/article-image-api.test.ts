@@ -85,7 +85,7 @@ describe('Article image fields on API responses (local D1)', () => {
     expect(feed.meta).toEqual({ limit: 20, offset: 0, total: 5 });
     expect(feed.items.map((i: any) => i.id)).toEqual([1, 2, 3, 4, 5]);
     expect(imagesById(feed.items)).toEqual(EXPECTED);
-    expect(feed.items[0]).toMatchObject({ external_id: 'ext-1', title: 'Story 1', url: 'https://news.example.test/1', source: 'The Verge', category: null, topics: [] });
+    expect(feed.items[0]).toMatchObject({ external_id: 'ext-1', title: 'Story 1', url: 'https://news.example.test/1', source: 'The Verge', category: 'tech', topics: [] });
     expect(feed.items[0].events).toEqual([{ title: 'Image API event', hash: EVENT_HASH }]);
 
     const page = await get('/api/v1/feed?limit=2&offset=2', env);

@@ -378,6 +378,7 @@ export interface FeedItem {
   url: string;
   source: string;
   published_at: number | null;
+  /** Derived from the article's topics (utils/categories.ts). */
   category: string | null;
   topics: string[];
   events: { title: string; hash: string }[];

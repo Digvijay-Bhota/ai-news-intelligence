@@ -38,6 +38,8 @@ import { requireString, optionalString, optionalNumber, parseBoundedIntParam } f
 import { computeArticleFingerprint, generateAndSaveEventBrief, parseStoredEventBrief } from './tasks/brief-generator';
 import { generateAndSaveNarrativeDelta } from './tasks/narrative-delta-generator';
 import { generateAndSaveClaimComparisons } from './tasks/claim-comparison-generator';
+import { capSeverity } from './utils/severity';
+import { categoryForTopics } from './utils/categories';
 
 // ─── Response Helpers ─────────────────────────────────────
 
@@ -84,7 +86,7 @@ async function buildFeedItemsBatch(db: ReturnType<typeof createDbClient>, articl
       url: decoded.url,
       source: sourcesMap.get(decoded.source_id) ?? 'unknown',
       published_at: decoded.published_at,
-      category: null,
+      category: categoryForTopics(intelligence.topics),
       topics: intelligence.topics,
       events: intelligence.events,
       image_url: decoded.image_url,
@@ -382,6 +384,7 @@ async function handleGetEvent(_request: Request, env: Env, hash: string): Promis
   return success({
     event: {
       ...eventDetail.event,
+      severity: capSeverity(eventDetail.event.severity, eventDetail.coverage.total_sources),
       freshness,
       last_published_at: eventDetail.coverage.last_published_at,
     },

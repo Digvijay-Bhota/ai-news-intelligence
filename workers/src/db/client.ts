@@ -4,6 +4,7 @@
 
 import type { Env, ArticleRaw, Source, Topic, Event, PipelineJob, AiJob, DedupHash, SourceHealth, User, UserFollow, FollowTargetType, UserPreference, SavedArticle, HiddenStory, PipelineToken, EventBriefRow, EventNarrativeDeltaRow, EventClaimComparisonRow, PersonalizedFeedItem, PersonalizedFeedResult, UserEventRead, SinceLastSeenFeedResult, SinceLastSeenInfo, UserProfile } from '../types';
 import { getEventFreshness } from '../utils/freshness';
+import { capSeverity } from '../utils/severity';
 import { RankingEvent, FollowContext, rankEvents, RankingFreshness } from '../utils/ranking';
 import { evaluateEventDelta } from '../utils/change-engine';
 import { countedD1 } from './query-counter';
@@ -179,7 +180,10 @@ export class DbClient {
     const topicsRes = await this.db.prepare(topicsQuery).bind(id).all<{ name: string; slug: string }>();
 
     const eventsQuery = `
-      SELECT e.event_hash, e.title, e.description, e.severity, e.started_at
+      SELECT e.event_hash, e.title, e.description,
+             -- Single-source severity cap (utils/severity.ts cappedSeveritySql).
+             CASE WHEN COALESCE((SELECT COUNT(DISTINCT a2.source_id) FROM article_events ae2 JOIN articles_raw a2 ON a2.id = ae2.article_raw_id WHERE ae2.event_id = e.id), 0) < 2 AND LOWER(e.severity) IN ('critical', 'high', 'warning') THEN 'medium' ELSE e.severity END AS severity,
+             e.started_at
       FROM article_events ae
       JOIN events e ON e.id = ae.event_id
       WHERE ae.article_raw_id = ?1
@@ -268,6 +272,7 @@ export class DbClient {
           WHEN s.last_published_at <= (?${nowIdx} - 172800) THEN 3
           ELSE 2
         END ASC,
+        CASE WHEN s.source_count >= 2 THEN 0 ELSE 1 END ASC,
         CASE s.severity
           WHEN 'critical' THEN 1
           WHEN 'high' THEN 2
@@ -288,7 +293,8 @@ export class DbClient {
         e.event_hash as hash,
         e.title,
         e.description,
-        e.severity,
+        -- Single-source severity cap (utils/severity.ts cappedSeveritySql).
+        CASE WHEN COALESCE(COUNT(DISTINCT a.source_id), 0) < 2 AND LOWER(e.severity) IN ('critical', 'high', 'warning') THEN 'medium' ELSE e.severity END as severity,
         e.started_at,
         COUNT(ae.article_raw_id) as article_count,
         COUNT(DISTINCT a.source_id) as source_count,
@@ -506,6 +512,29 @@ export class DbClient {
 
     if (!result) throw new Error('Failed to create article');
     return result;
+  }
+
+  /**
+   * Marks pending articles as dropped by the relevance filter
+   * (utils/relevance.ts), one statement per D1_IN_LIST_CHUNK_SIZE ids. Only
+   * still-pending articles change, so one another run has claimed is left
+   * alone. Returns the ids this call changed.
+   */
+  async markArticlesFiltered(ids: number[]): Promise<number[]> {
+    const changed: number[] = [];
+    for (let i = 0; i < ids.length; i += D1_IN_LIST_CHUNK_SIZE) {
+      const chunk = ids.slice(i, i + D1_IN_LIST_CHUNK_SIZE);
+      const r = await this.db
+        .prepare(
+          `UPDATE articles_raw SET status = 'filtered', updated_at = unixepoch()
+           WHERE status = 'pending' AND id IN (${chunk.map(() => '?').join(', ')})
+           RETURNING id`
+        )
+        .bind(...chunk)
+        .all<{ id: number }>();
+      for (const row of r.results ?? []) changed.push(row.id);
+    }
+    return changed;
   }
 
   async updateArticleStatus(id: number, status: string): Promise<void> {
@@ -1319,7 +1348,7 @@ export class DbClient {
         hash: r.hash,
         title: r.title,
         description: r.description,
-        severity: r.severity ?? 'info',
+        severity: capSeverity(r.severity ?? 'info', r.source_count),
         started_at: r.started_at,
         last_published_at: r.last_published_at,
         article_count: r.article_count,
@@ -1574,7 +1603,7 @@ export class DbClient {
           hash: r.hash,
           title: r.title,
           description: r.description,
-          severity: r.severity ?? 'info',
+          severity: capSeverity(r.severity ?? 'info', r.source_count),
           freshness,
           article_count: r.article_count,
           source_count: r.source_count,

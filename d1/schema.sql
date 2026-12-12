@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS articles_raw (
   published_at INTEGER,
   fetched_at INTEGER DEFAULT (unixepoch()),
   language TEXT DEFAULT 'en',
-  status TEXT DEFAULT 'pending', -- pending, processed, failed
+  status TEXT DEFAULT 'pending', -- pending, processing, processed, failed, filtered (relevance filter)
   created_at INTEGER DEFAULT (unixepoch()),
   updated_at INTEGER DEFAULT (unixepoch()),
   -- Optional, validated image metadata (migration 0014), NULL when absent
