@@ -1,6 +1,6 @@
 import React from 'react';
 
-export function Kicker({ children, type = 'default' }: { children: React.ReactNode, type?: 'default' | 'developing' | 'breaking' | 'positive' | 'accent' }) {
+export function Kicker({ children, type = 'default', className = 'mb-1.5' }: { children: React.ReactNode, type?: 'default' | 'developing' | 'breaking' | 'positive' | 'accent', className?: string }) {
   const colorMap = {
     default: 'text-slate',
     developing: 'text-developing',
@@ -9,7 +9,7 @@ export function Kicker({ children, type = 'default' }: { children: React.ReactNo
     accent: 'text-accent'
   };
   return (
-    <div className={`font-sans text-[11px] font-bold tracking-widest uppercase mb-1.5 ${colorMap[type]}`}>
+    <div className={`font-sans text-[11px] font-bold tracking-widest uppercase ${className} ${colorMap[type]}`}>
       {children}
     </div>
   );

@@ -19,12 +19,18 @@ export interface Article {
   topics: string[];
   events: { title: string; hash: string }[];
   extracted_entities?: ArticleExtractedEntities;
+  /**
+   * The publisher's own image, already limited by the API to the source's approved
+   * image hosts (null otherwise). Hotlinked only; shown with image_credit.
+   */
+  image_url?: string | null;
+  image_credit?: string | null;
 }
 
 /**
  * GET /api/v1/articles/:id data (the Worker's getArticleDetailById). Its
- * image_url/image_credit fields are deliberately not typed here: article
- * images are not displayed until image-use rights are established.
+ * image_url/image_credit fields are deliberately not typed here: the article
+ * page does not show the image; only story cards do.
  */
 export interface ArticleDetail {
   id: number;

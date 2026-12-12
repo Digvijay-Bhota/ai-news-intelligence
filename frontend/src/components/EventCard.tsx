@@ -7,6 +7,7 @@ import { formatRelativeTime } from '../lib/utils';
 import { FollowButton } from './FollowButton';
 import { Kicker, Metadata } from './Foundations';
 import { SourceChip } from './Editorial/SourceChip';
+import { StoryCard } from './StoryCard';
 
 /**
  * Links to the event page's list of original articles (each of which links to
@@ -52,7 +53,7 @@ function kickerFromContext(
   if (delta?.change_type === 'NEW_REPORTING' && (delta?.new_article_count ?? 0) > 0) return { text: `+${delta?.new_article_count} New Reports`, type: 'accent' };
 
   // Severity
-  if (severity === 'critical') return { text: 'Critical Update', type: 'breaking' };
+  if (severity === 'critical') return { text: 'Critical Update', type: 'developing' };
 
   // Freshness
   if (freshness === 'developing') return { text: 'Developing Story', type: 'developing' };
@@ -81,74 +82,31 @@ export function EventCard({
   onMarkRead,
   lead = false,
 }: EventCardProps) {
-  const isDeveloping = event.freshness === 'developing';
-  const isStale = event.freshness === 'stale';
   const activeReasons = rankReasons || event.rank_reasons || (matchedReason ? [matchedReason] : []);
   const effectiveBriefVersion = briefVersion ?? event.brief_version ?? 0;
   const delta = sinceLastSeen || event.since_last_seen;
 
   const kicker = kickerFromContext(delta, event.freshness, event.severity, activeReasons, effectiveBriefVersion);
 
-  // Left accent bar color based on state
-  const accentColor = isDeveloping
-    ? 'border-l-developing'
-    : event.severity === 'critical'
-      ? 'border-l-breaking'
-      : delta?.change_type
-        ? 'border-l-accent'
-        : 'border-l-divider';
-
-  if (lead) {
-    return (
-      <article className={`group flex flex-col border-l-4 ${accentColor} pl-6 pb-6`}>
-        <Kicker type={kicker.type}>{kicker.text}</Kicker>
-        <h2 className="font-serif font-bold text-ink leading-tight text-3xl sm:text-4xl mb-4 group-hover:text-accent transition-colors">
-          <Link
-            href={`/events/${event.hash}`}
-            onClick={() => onMarkRead?.(event.hash, event.id)}
-            className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
-          >
-            {event.title}
-          </Link>
-        </h2>
-        {event.description && (
-          <p className="font-serif text-charcoal leading-relaxed text-base mb-4 line-clamp-4 flex-1">
-            {event.description}
-          </p>
-        )}
-        <div className="flex items-center justify-between gap-2 mt-auto pt-4 border-t border-divider">
-          <Metadata>
-            {event.sources && event.sources.length > 0 && (
-              <SourceChip name={event.sources[0]} />
-            )}
-            {(event.source_count ?? 0) > 1 && (
-              <span className="text-slate text-xs">+{(event.source_count ?? 0) - 1} more</span>
-            )}
-            <span className="text-muted" aria-hidden="true">·</span>
-            <SourceListLink hash={event.hash} title={event.title}>
-              {event.article_count} {event.article_count === 1 ? 'article' : 'articles'}
-            </SourceListLink>
-            {event.last_published_at && (
-              <>
-                <span className="text-muted" aria-hidden="true">·</span>
-                <span>{formatRelativeTime(event.last_published_at)}</span>
-              </>
-            )}
-          </Metadata>
-          <FollowButton targetType="event" targetId={event.hash} compact />
-        </div>
-      </article>
-    );
-  }
+  const sourceLabel = (
+    <>
+      {event.sources && event.sources.length > 0 ? event.sources[0] : null}
+      {(event.source_count ?? 0) > 1 && (
+        <span className="font-normal text-slate"> +{(event.source_count ?? 0) - 1} more</span>
+      )}
+    </>
+  );
+  const hasSource = !!(event.sources && event.sources.length > 0);
+  const articleLabel = `${event.article_count} ${event.article_count === 1 ? 'article' : 'articles'}`;
+  const handleOpen = () => onMarkRead?.(event.hash, event.id);
 
   if (compact) {
     return (
-      <article className={`group flex flex-col gap-1 border-l-2 ${accentColor} pl-4 py-3`}>
-        <Kicker type={kicker.type}>{kicker.text}</Kicker>
-        <h3 className="font-sans font-bold text-charcoal leading-snug text-sm group-hover:text-accent transition-colors line-clamp-2">
+      <article className="group flex flex-col gap-1 rounded-xl px-3 py-3 hover:bg-surface-subtle transition-colors motion-reduce:transition-none">
+        <h3 className="font-sans font-semibold text-ink leading-snug text-sm group-hover:text-accent transition-colors line-clamp-2">
           <Link
             href={`/events/${event.hash}`}
-            onClick={() => onMarkRead?.(event.hash, event.id)}
+            onClick={handleOpen}
             className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
           >
             {event.title}
@@ -156,13 +114,7 @@ export function EventCard({
         </h3>
         <Metadata>
           <SourceListLink hash={event.hash} title={event.title}>
-            {event.sources && event.sources.length > 0 ? (
-              <SourceChip name={event.sources[0]} />
-            ) : (
-              <span>
-                {event.article_count} {event.article_count === 1 ? 'article' : 'articles'}
-              </span>
-            )}
+            {hasSource ? <SourceChip name={event.sources![0]} /> : <span>{articleLabel}</span>}
           </SourceListLink>
           {event.last_published_at && <span>{formatRelativeTime(event.last_published_at)}</span>}
         </Metadata>
@@ -170,45 +122,26 @@ export function EventCard({
     );
   }
 
-  // Standard card (grid item)
+  // Standard and lead: the shared story card. Events carry no image of their own,
+  // so they show the category-tinted placeholder (the API sends no event category).
   return (
-    <article className={`group flex flex-col border border-border bg-surface hover:border-ink transition-colors border-l-4 ${accentColor} p-5`}>
-      <Kicker type={kicker.type}>{kicker.text}</Kicker>
-      <h3 className="font-serif font-bold text-charcoal leading-snug text-xl mb-2 group-hover:text-accent transition-colors">
-        <Link
-          href={`/events/${event.hash}`}
-          onClick={() => onMarkRead?.(event.hash, event.id)}
-          className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
-        >
-          {event.title}
-        </Link>
-      </h3>
-      {event.description && (
-        <p className="font-sans text-sm text-slate leading-relaxed mb-4 flex-1 line-clamp-3">
-          {event.description}
-        </p>
-      )}
-      <div className="flex items-center justify-between gap-2 pt-3 border-t border-divider">
-        <Metadata>
-          {event.sources && event.sources.length > 0 && (
-            <SourceChip name={event.sources[0]} />
-          )}
-          {(event.source_count ?? 0) > 1 && (
-            <span className="text-slate">+{(event.source_count ?? 0) - 1}</span>
-          )}
-          <span className="text-muted" aria-hidden="true">·</span>
-          <SourceListLink hash={event.hash} title={event.title}>
-            {event.article_count} {event.article_count === 1 ? 'article' : 'articles'}
-          </SourceListLink>
-          {!isStale && !isDeveloping && event.last_published_at && (
-            <>
-              <span className="text-muted" aria-hidden="true">·</span>
-              <span>{formatRelativeTime(event.last_published_at)}</span>
-            </>
-          )}
-        </Metadata>
-        <FollowButton targetType="event" targetId={event.hash} compact />
-      </div>
-    </article>
+    <StoryCard
+      href={`/events/${event.hash}`}
+      title={event.title}
+      summary={event.description}
+      category={null}
+      source={hasSource ? sourceLabel : null}
+      publishedAt={event.last_published_at}
+      headingLevel={lead ? 'h2' : 'h3'}
+      lead={lead}
+      onTitleClick={handleOpen}
+      eyebrow={<Kicker type={kicker.type} className="mb-0">{kicker.text}</Kicker>}
+      original={
+        <SourceListLink hash={event.hash} title={event.title}>
+          Original articles ({event.article_count})
+        </SourceListLink>
+      }
+      actions={<FollowButton targetType="event" targetId={event.hash} compact />}
+    />
   );
 }

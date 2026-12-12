@@ -7,6 +7,7 @@ import { FollowsProvider } from '../lib/followsContext';
 import { Inter, Lora } from 'next/font/google';
 import Link from 'next/link';
 import { ISSUES_URL } from '../lib/site';
+import { THEME_INIT_SCRIPT } from '../lib/theme';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-sans', display: 'swap' });
 const lora = Lora({ subsets: ['latin'], variable: '--font-serif', display: 'swap' });
@@ -24,7 +25,11 @@ export const metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={`${inter.variable} ${lora.variable}`}>
+    // suppressHydrationWarning: the head script may set data-theme before React hydrates.
+    <html lang="en" className={`${inter.variable} ${lora.variable}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body className="min-h-screen bg-paper flex flex-col text-charcoal antialiased font-sans selection:bg-accent/20">
         <UserArticlesProvider>
           <FollowsProvider>

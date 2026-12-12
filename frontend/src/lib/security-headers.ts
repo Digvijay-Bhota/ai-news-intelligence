@@ -9,15 +9,29 @@
  * Content-Security-Policy is sent in Report-Only mode first: browsers log
  * violations to the console but block nothing. It allows inline scripts and
  * styles because the App Router inlines its RSC payload and React sets style
- * attributes; images may come from any HTTPS host because article images and
- * source icons are external. `frame-ancestors` is ignored in a report-only
- * policy, so framing is denied with X-Frame-Options instead.
+ * attributes. Images may come only from this site, data: URIs, the exact publisher
+ * hosts approved in workers/src/utils/image-hosts.ts (story-card images), and the
+ * Google favicon service that SourceChip uses (it redirects to t0-t3.gstatic.com).
+ * Keep IMAGE_HOSTS in step with image-hosts.ts. `frame-ancestors` is ignored in a
+ * report-only policy, so framing is denied with X-Frame-Options instead.
  */
+const IMAGE_HOSTS = [
+  'platform.theverge.com',
+  'media.thenextweb.com',
+  'images.siliconangle.com',
+  'the-decoder.com',
+  'www.google.com',
+  't0.gstatic.com',
+  't1.gstatic.com',
+  't2.gstatic.com',
+  't3.gstatic.com',
+];
+
 export const CONTENT_SECURITY_POLICY_REPORT_ONLY = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: https:",
+  `img-src 'self' data: ${IMAGE_HOSTS.map((host) => `https://${host}`).join(' ')}`,
   "font-src 'self'",
   "connect-src 'self'",
   "object-src 'none'",

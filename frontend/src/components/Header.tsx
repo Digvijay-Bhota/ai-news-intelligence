@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
+import { ThemeToggle } from './ThemeToggle';
 
 const navLinks: { name: string; href: string }[] = [
   { name: 'Intelligence', href: '/' },
@@ -22,7 +23,7 @@ export function Header() {
     <header className="sticky top-0 z-20 bg-surface border-b border-divider">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Top bar */}
-        <div className="flex items-center justify-between gap-6 h-14">
+        <div className="flex items-center justify-between gap-3 sm:gap-6 h-14">
           {/* Wordmark */}
           <Link
             href="/"
@@ -50,19 +51,23 @@ export function Header() {
             ))}
           </nav>
 
-          {/* Mobile hamburger */}
-          <button
-            className="md:hidden p-2 text-slate hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
-            onClick={() => setMenuOpen(o => !o)}
-            aria-expanded={menuOpen}
-            aria-label="Toggle navigation menu"
-          >
-            <svg role="presentation" aria-hidden="true" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              {menuOpen
-                ? <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                : <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />}
-            </svg>
-          </button>
+          <div className="ml-auto flex items-center gap-1 md:ml-0">
+            <ThemeToggle />
+
+            {/* Mobile hamburger */}
+            <button
+              className="md:hidden p-2 text-slate hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
+              onClick={() => setMenuOpen(o => !o)}
+              aria-expanded={menuOpen}
+              aria-label="Toggle navigation menu"
+            >
+              <svg role="presentation" aria-hidden="true" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                {menuOpen
+                  ? <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                  : <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />}
+              </svg>
+            </button>
+          </div>
         </div>
       </div>
 

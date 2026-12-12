@@ -8,7 +8,11 @@
  *
  * Reviewed:
  * - The Verge: platform.theverge.com (approved for Phase 2 metadata only).
+ * - The Next Web: media.thenextweb.com, SiliconANGLE: images.siliconangle.com and
+ *   The Decoder: the-decoder.com. Each is the publisher's own host, seen in that
+ *   source's RSS feed on 2026-12-12 (media:content/enclosure/img URLs), exact host only.
  * Not approved (no reviewed host yet): TechCrunch, Ars Technica.
+ * Engadget is not a source here, so it has no entry.
  */
 
 const NO_HOSTS: readonly string[] = Object.freeze([]);
@@ -16,6 +20,9 @@ const NO_HOSTS: readonly string[] = Object.freeze([]);
 const APPROVED_IMAGE_HOSTS: Readonly<Record<string, readonly string[]>> = Object.freeze(
   Object.assign(Object.create(null) as Record<string, readonly string[]>, {
     'The Verge': Object.freeze(['platform.theverge.com']),
+    'The Next Web': Object.freeze(['media.thenextweb.com']),
+    'SiliconANGLE': Object.freeze(['images.siliconangle.com']),
+    'The Decoder': Object.freeze(['the-decoder.com']),
   }),
 );
 
