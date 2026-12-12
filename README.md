@@ -1,65 +1,135 @@
 # AI News Intelligence
 
-An AI news product on Cloudflare: it ingests RSS sources every hour, uses Google Gemini to
-enrich articles and match them to events, writes event briefs, narrative changes and claim
-comparisons, and
-serves them through a Next.js-style web app with personalization and community discussion.
+An AI news product that runs entirely on Cloudflare. Every hour it reads RSS feeds, removes
+duplicates, uses Google Gemini to enrich each article and group articles into events, then writes a
+grounded brief for each event: what happened, what changed since the last brief, and where sources
+agree or disagree.
 
-## Architecture
+**Live site:** https://frontend.ai-news-intelligence.workers.dev/
 
-```
-Browser ──> frontend Worker (vinext / Next.js App Router, Cloudflare Worker "frontend")
-               │  BFF routes under /api/*, HMAC-signed with HMAC_SECRET
-               │  service binding BACKEND_API
-               ▼
-            backend Worker ("ai-news-intelligence", custom router in workers/src/router.ts)
-               │  public API /api/v1/*, internal API /internal/v1/* (HMAC + replay protection)
-               │  hourly cron (0 * * * *) → workers/src/tasks/orchestrator.ts runPipeline
-               ▼
-            D1 "ai-news-db" (binding DB) + KV (binding CACHE)
-               ▲
-            Google Gemini API (GEMINI_API_KEY), called from the cron pipeline
-```
+## The problem it solves
 
-**Backend** (`workers/`): RSS fetch and ingestion, Gemini article enrichment and event matching,
-Gemini generation (briefs, narrative deltas, claim comparisons, community signals) with model routing
-and an optional, budget-limited quality escalation, public read APIs, follows, preferences,
-saved and hidden items, community posts, votes and moderation. Rate limiting, CORS and body
-limits live in `workers/src/middleware/`.
+A news reader shows many articles about the same story, each from one outlet's angle. This
+project turns them into one page per **event**: a short brief built only from the source articles,
+the claims that changed as the story developed, a side-by-side view of what each source says,
+and a community discussion. Readers can follow topics and events, save or hide stories, and see
+what is new since their last visit.
 
-**Frontend** (`frontend/`): Daily Briefing homepage with the news Feed (`/`), Topics
-(`/topics`, `/topics/[slug]`), Events (`/events`, `/events/[hash]` with Community discussion),
-article detail with Key Entities (`/article/[id]`), For You (`/foryou`), Saved (`/saved`) and
-Settings (`/settings`). Its `/api/*` routes are a backend-for-frontend that signs requests to the
-backend.
+## How it works
 
-**External services:** Cloudflare Workers, D1 and KV; Google Gemini.
-
-## Project Structure
-
-```
-d1/
-  schema.sql        — full schema for a fresh database (includes every migration)
-  migrations/       — numbered changes for existing databases, applied by hand (see runbook)
-  migrate.py        — prints the Wrangler commands
-workers/            — backend Worker (wrangler.toml, src/, tests/)
-frontend/           — frontend Worker (wrangler.toml, src/app, src/components, tests/)
-docs/release-runbook.md — how to release to production safely
-.github/workflows/  — Workers CI and Frontend CI
+```mermaid
+flowchart LR
+  RSS["RSS feeds"] --> CRON
+  subgraph Backend["Backend Worker: ai-news-intelligence"]
+    CRON["Hourly cron pipeline"] --> BREAKER["Per-source circuit breaker"]
+    BREAKER --> INGEST["Fetch and entity-safe parse"]
+    INGEST --> DEDUPE["Batched dedupe"]
+    DEDUPE --> ENRICH["Gemini enrichment and event matching"]
+    ENRICH --> BRIEFS["Event briefs, narrative changes, claim comparisons"]
+    ROUTER["Gemini model router"]
+    API["API: /api/v1 and /internal/v1"]
+  end
+  ENRICH -.-> ROUTER
+  BRIEFS -.-> ROUTER
+  ROUTER --> GEMINI["Google Gemini"]
+  Backend --> D1[("D1 database")]
+  Backend --> KV[("KV cache")]
+  subgraph Frontend["Frontend Worker: Next.js App Router on vinext"]
+    PAGES["Pages"]
+    PROXY["/api proxy, signs requests with HMAC"]
+  end
+  Browser["Browser"] --> PAGES
+  Browser --> PROXY
+  PROXY -->|"service binding"| API
 ```
 
-## Development
+1. A cron trigger (`0 * * * *`) runs the pipeline in `workers/src/tasks/orchestrator.ts`.
+2. Each source passes a circuit breaker. Sources that keep failing are skipped with a growing
+   backoff instead of being fetched every hour.
+3. Feeds are fetched with a 20-second timeout and parsed. HTML entities in titles and summaries
+   are decoded exactly once.
+4. New articles are found with batched, chunked lookups against D1, then stored.
+5. Gemini enriches each new article and matches it to an existing event or creates a new one.
+6. For active events, Gemini writes a grounded brief and, where possible, a narrative change
+   summary and a cross-source claim comparison.
+7. The frontend Worker renders the pages. Its `/api/*` routes sign each request with HMAC and
+   forward it to the backend over a Cloudflare service binding.
 
-Backend:
+More detail, diagrams and the data model: [docs/architecture.md](docs/architecture.md).
+A 3-minute tour of the live site: [docs/demo-guide.md](docs/demo-guide.md).
+
+## Stack
+
+| Layer | Technology |
+|---|---|
+| Backend | Cloudflare Workers, TypeScript, a custom router (`workers/src/router.ts`) |
+| Storage | Cloudflare D1 (SQLite) and Workers KV |
+| AI | Google Gemini, Flash-Lite models by default |
+| Frontend | Next.js App Router (React 19) built with vinext, Tailwind CSS, deployed as a Worker |
+| Tests | Vitest; `@cloudflare/vitest-pool-workers` with a real local D1 for the backend; Testing Library with jsdom for UI tests |
+| CI | GitHub Actions: Workers CI and Frontend CI |
+
+## Engineering highlights
+
+- **HMAC-signed API behind a frontend proxy.** The browser never talks to the backend directly.
+  The frontend's `/api/*` routes sign the method, path, timestamp, nonce, body and anonymous user
+  id with HMAC-SHA256 (`frontend/src/utils/hmac.ts`). The backend verifies the signature and
+  rejects reused nonces and stale timestamps (`workers/src/middleware/auth.ts`,
+  `workers/src/utils/replay.ts`). The feed, personalized routes and reader actions require a
+  signature, and internal routes also need a pipeline token. Public reads such as health, the
+  events list, topics and sources need no signature and are rate limited. Readers are identified
+  by an anonymous, HTTP-only cookie.
+- **Entity-safe ingestion.** A single-pass decoder (`workers/src/utils/html-entities.ts`) decodes
+  titles and summaries once. Unknown or malformed entities are kept as they are, so text like
+  "AT&T" is never corrupted. Rows stored before decoding existed are still recognized through
+  their legacy identity, so they are not ingested twice.
+- **Per-source circuit breaker** (`workers/src/tasks/source-breaker.ts`). It opens after 3
+  consecutive failures. The backoff starts at 15 minutes, doubles, and is capped at 6 hours, with
+  a 5-minute grace for cron timing. A later run sends one probe fetch, and a success closes the
+  breaker. It uses only existing `source_health` columns and records each fetch's response time
+  there. The sources API reports the last successful fetch as `last_fetched_at`. Skipped and failed
+  sources are listed as `warnings` in the run's result.
+- **Batched dedupe with a query counter.** Dedupe lookups for a whole feed run as IN-list queries
+  of at most 90 keys, below D1's 100-parameter limit, instead of one query per check per item.
+  Equivalence tests compare the results against a verbatim copy of the old per-item loop
+  (`workers/tests/dedupe-batch.test.ts`). An AsyncLocalStorage counter
+  (`workers/src/db/query-counter.ts`) records the number of D1 statements per run in the job
+  result as `d1_queries` and logs one line, without issuing any query of its own.
+- **Gemini model routing with an escalation budget** (`workers/src/tasks/model-router.ts`,
+  `workers/src/tasks/gemini-escalation.ts`). Only allow-listed models are called, with Flash-Lite
+  models first. Quota-limited models go on a cooldown in KV, and a task with no available model is
+  deferred, not failed. A stronger model is tried once, only when every Flash-Lite attempt
+  returned invalid output and a daily budget allows it. Escalation is off unless configured.
+- **Gemini attempt telemetry** (`workers/src/tasks/gemini-telemetry.ts`). One `gemini_attempts`
+  row per Gemini request: model, outcome, latency and token counts, with no prompt or article
+  text. Rows are written in a single batch after the main work and kept for 30 days. It is enabled
+  by `GEMINI_TELEMETRY_ENABLED`.
+- **CI that checks the tests really ran** (`.github/workflows/workers-ci.yml`). It compares the
+  test files Vitest discovers with the files that executed, and fails if any differ. It also fails
+  if a test touches the real request ledger. The frontend build runs a guard
+  (`frontend/scripts/validate-build-assets.mjs`) that checks the generated font and asset files.
+- **Release process** ([docs/release-runbook.md](docs/release-runbook.md)). Each release is built
+  from a clean, locked worktree at the exact commit that passed CI. The runbook covers read-only
+  pre-checks, a D1 Time Travel bookmark taken just before deploying, a rollback target, smoke
+  checks, and a written record of each release.
+
+## Run and test locally
+
+Requirements: Node.js and npm. Each Worker has its own `package.json`; there is none at the
+repository root.
+
+Backend (`workers/`):
 
 ```bash
 cd workers
 npm ci
 npm run typecheck
-npm test
+npm test              # Vitest in the Workers runtime with a local D1
+npm run test:ledger   # request-ledger tests
+npm run dev           # wrangler dev with local D1 and KV emulation
 ```
 
-Frontend (Frontend CI runs these in this order):
+Frontend (`frontend/`; Frontend CI runs these in this order):
 
 ```bash
 cd frontend
@@ -68,159 +138,63 @@ npm run lint
 npm run typecheck
 npm test          # node tests (*.test.ts)
 npm run test:ui   # jsdom UI tests (*.test.tsx)
-npm run build
+npm run build     # vinext build plus the asset guard
 ```
 
 Local secrets go in `.dev.vars` in each Worker directory and must never be committed:
-`HMAC_SECRET` for both, `GEMINI_API_KEY` for the backend.
+`HMAC_SECRET` for both Workers, and `GEMINI_API_KEY` for the backend.
 
-Local development server:
-
-```bash
-cd workers
-npm run dev
-```
-
-`npm run dev` runs `wrangler dev`, which uses local D1 and KV emulation by default.
-Do not add `--remote`: it runs against the real Cloudflare resources.
-
-There is no separately deployable development environment. One can be added once
-dedicated development D1 and KV resources exist.
-
-## Database setup
-
-Run these commands from the `workers/` directory, where `wrangler.toml` is; the SQL paths are relative to it.
-
-Migrations in `d1/migrations/` are applied by hand with `wrangler d1 execute --file`. The project
-does not use Wrangler's migration tracking (`wrangler.toml` sets no `migrations_dir`), so
-`wrangler d1 migrations list` does not show which of these files a database has. Check each
-migration's effect in the schema instead; the runbook lists read-only checks.
-
-### Local database
-
-Fresh local database — `schema.sql` creates the tables and seeds the starter sources with their feed URLs:
+Create a fresh local database from the schema. It also seeds the starter sources:
 
 ```bash
 cd workers
 npx wrangler d1 execute ai-news-db --local --file=../d1/schema.sql
 ```
 
-Existing local database seeded before feed URLs were added — backfill the feed URLs:
+Do not add `--remote` to local commands: it runs against the real Cloudflare resources.
 
-```bash
-cd workers
-npx wrangler d1 execute ai-news-db --local --file=../d1/migrations/0012_seed_source_feed_urls.sql
-```
-
-The backfill only fills feed URLs that are missing (NULL) or blank. A source whose feed URL
-has already been set to a non-empty value is left unchanged, so customized URLs are not
-overwritten and the backfill is safe to re-run.
-
-Ars Technica is seeded without a feed URL (not yet verified), so it is skipped during ingestion.
-
-### Remote database
-
-> **Warning:** `--remote` runs the SQL against the real Cloudflare D1 database, not a local copy.
-> Do not run these commands without explicit approval.
-
-```bash
-cd workers
-npx wrangler d1 execute ai-news-db --remote --file=../d1/schema.sql
-npx wrangler d1 execute ai-news-db --remote --file=../d1/migrations/0012_seed_source_feed_urls.sql
-```
-
-Use the same choice as above: `schema.sql` for a fresh database, the `0012` backfill for an existing one.
-
-### Migration 0014: article image metadata
-
-`d1/migrations/0014_article_image_metadata.sql` adds two nullable columns to `articles_raw`:
-`image_url TEXT` and `image_credit TEXT`. They have no defaults, so existing rows keep `NULL`;
-there is no backfill.
-
-**Fresh databases:** the current `schema.sql` already creates both columns. Do **not** also apply
-0014 to a database built from it.
-
-**Existing databases** (created before 0014): check, apply exactly once, then check again.
-
-1. Check the columns. `image_url` and `image_credit` should be **absent**:
-
-   ```bash
-   cd workers
-   npx wrangler d1 execute ai-news-db --local --command "PRAGMA table_info(articles_raw);"
-   ```
-
-   If both are already listed, the migration has been applied. Do not run it. If only one is
-   listed, stop and investigate before changing anything.
-
-2. Apply the migration once:
-
-   ```bash
-   npx wrangler d1 execute ai-news-db --local --file=../d1/migrations/0014_article_image_metadata.sql
-   ```
-
-3. Check again. Both `image_url` and `image_credit` should now be listed, with no default value.
-
-`ALTER TABLE ... ADD COLUMN` cannot be repeated: running 0014 a second time fails with a
-`duplicate column name` error, which means it was already applied.
-
-The commands above use `--local`, which only rehearses against the local D1 emulation. Running
-0014 against the real database is a separate action with the same three steps:
-
-> **Warning:** `--remote` changes the real Cloudflare D1 database. Run these only with explicit
-> approval.
-
-```bash
-cd workers
-npx wrangler d1 execute ai-news-db --remote --command "PRAGMA table_info(articles_raw);"   # 1. columns absent?
-npx wrangler d1 execute ai-news-db --remote --file=../d1/migrations/0014_article_image_metadata.sql   # 2. once
-npx wrangler d1 execute ai-news-db --remote --command "PRAGMA table_info(articles_raw);"   # 3. both columns listed?
-```
-
-**Order:** apply 0014 to the real database and verify both columns **before** deploying Worker
-code that writes or reads them. That Worker inserts `image_url` and `image_credit` for every new
-article, so without the columns every insert fails and ingestion stops.
-
-**Rollback** (not tested in production):
-
-- The previous Worker keeps working on a migrated database. Its `INSERT` names its columns
-  explicitly, so the new nullable columns stay `NULL`, and its public API responses list their
-  fields explicitly, so stored image metadata is not returned. (Its internal
-  `POST /internal/v1/articles` response echoes the inserted row, so there it would include the two
-  columns, always `NULL` for rows it creates.) The columns can stay in place.
-- To stop image metadata from being stored and returned while keeping the new Worker, remove the
-  source's entry from the exact-host allow-list in `workers/src/utils/image-hosts.ts`, then have the
-  change reviewed and deploy it. API responses re-validate stored URLs against that list after
-  every cache read, so they return `null` for both `image_url` and `image_credit` once the change
-  is deployed.
+`d1/migrations/` holds numbered changes for existing databases. They are applied by hand with
+`wrangler d1 execute --file`, not through Wrangler's migration tracking. The runbook lists a
+read-only check for each one.
 
 ## Deployment
 
-> **Warning:** deploying replaces the live production Workers. Deploy only with explicit approval,
-> following [docs/release-runbook.md](docs/release-runbook.md): pre-deployment checks, migrations,
-> deployment order, smoke checks, rollback and go/no-go criteria.
+Deploying replaces the live production Workers. Releases follow
+[docs/release-runbook.md](docs/release-runbook.md): approved migrations first, then the backend
+(`cd workers && npx wrangler deploy`), then the frontend
+(`cd frontend && npm run build && npx wrangler deploy`). Never pass `--env`: `wrangler.toml`
+defines no named environments, and `--env <name>` would deploy a second Worker with the
+production bindings. What is live is recorded in the runbook's release record, and it is not
+necessarily the latest `main`.
 
-Deploy order: approved D1 migrations, then the backend, then the frontend.
+## Limitations
 
-```bash
-cd workers
-npx wrangler deploy                      # backend Worker "ai-news-intelligence"
+- **Three sources.** TechCrunch, The Verge and Ars Technica. As of December 2026, TechCrunch's feed
+  answers the Worker with HTTP 403. The circuit breaker backs it off and probes it every 6 hours.
+  Adding sources is a product decision.
+- **Few multi-source events.** With so few sources, about 7 percent of events with articles
+  have coverage from more than one source (165 of 2,338 on 2026-12-12). Claim comparisons and
+  cross-source views need several sources, so most events show a single perspective.
+- **Free-tier limits.** Production D1 is on the free tier, which caps rows read per day. When the
+  cap was exceeded once (2026-10-14), D1-backed endpoints returned errors until the daily reset.
+  `/api/v1/health` does not query D1, so it cannot show this.
+- **Single environment.** There is no separate staging deployment. Local development uses
+  emulated D1 and KV.
 
-cd ../frontend
-npm run build && npx wrangler deploy     # frontend Worker "frontend"
+## Roadmap
+
+- More sources, so that more events have cross-source coverage.
+- Abort timed-out feed requests with an `AbortSignal`, instead of abandoning them.
+- A distinct run status for runs that complete with source warnings.
+- Handle a rare concurrent insert of the same article without failing that source's run.
+
+## Repository layout
+
 ```
-
-The backend command deploys the top-level configuration in `workers/wrangler.toml` to the Worker
-`ai-news-intelligence`, the single production Worker. The frontend's `BACKEND_API`
-service binding targets this Worker. The frontend build writes `frontend/.wrangler/deploy/config.json`,
-which points `wrangler deploy` at the generated `frontend/dist/server/wrangler.json`.
-
-**What is live is not necessarily `main`.** The last recorded release (2026-10-14) deployed
-`92fbd106` to both Workers, after applying migrations 0012–0014 to the production database. Merges
-after that commit are not live until the next release. See "Release record" in the runbook, and
-recheck with its pre-deployment checks before relying on it.
-
-Do not use `--env production` (or any `--env`). `wrangler.toml` defines no named
-environments, because they do not inherit the D1 and KV bindings. Wrangler does not
-reject an undefined environment: `--env <name>` only warns, then deploys a second
-Worker named `ai-news-intelligence-<name>` with the production D1 and KV bindings
-and the same hourly cron.
+workers/            backend Worker (wrangler.toml, src/, tests/)
+frontend/           frontend Worker (wrangler.toml, src/app, src/components, tests/)
+d1/schema.sql       full schema for a fresh database
+d1/migrations/      numbered changes for existing databases, applied by hand
+docs/               architecture, demo guide, release runbook
+.github/workflows/  Workers CI and Frontend CI
+```
