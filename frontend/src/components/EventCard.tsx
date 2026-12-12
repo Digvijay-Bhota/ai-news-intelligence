@@ -8,6 +8,22 @@ import { FollowButton } from './FollowButton';
 import { Kicker, Metadata } from './Foundations';
 import { SourceChip } from './Editorial/SourceChip';
 
+/**
+ * Links to the event page's list of original articles (each of which links to
+ * the publisher), so every event card leads to its sources in one click.
+ */
+function SourceListLink({ hash, title, children }: { hash: string; title: string; children: React.ReactNode }) {
+  return (
+    <Link
+      href={`/events/${hash}#source-material`}
+      aria-label={`Original articles for: ${title}`}
+      className="rounded hover:text-ink hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+    >
+      {children}
+    </Link>
+  );
+}
+
 interface EventCardProps {
   /** Personalized feed items also carry the event id and since-last-seen info. */
   event: EventSummary & Pick<PersonalizedFeedItem, 'id' | 'since_last_seen'>;
@@ -109,7 +125,9 @@ export function EventCard({
               <span className="text-slate text-xs">+{(event.source_count ?? 0) - 1} more</span>
             )}
             <span className="text-muted" aria-hidden="true">·</span>
-            <span>{event.article_count} {event.article_count === 1 ? 'article' : 'articles'}</span>
+            <SourceListLink hash={event.hash} title={event.title}>
+              {event.article_count} {event.article_count === 1 ? 'article' : 'articles'}
+            </SourceListLink>
             {event.last_published_at && (
               <>
                 <span className="text-muted" aria-hidden="true">·</span>
@@ -138,7 +156,9 @@ export function EventCard({
         </h3>
         <Metadata>
           {event.sources && event.sources.length > 0 && (
-            <SourceChip name={event.sources[0]} />
+            <SourceListLink hash={event.hash} title={event.title}>
+              <SourceChip name={event.sources[0]} />
+            </SourceListLink>
           )}
           {event.last_published_at && <span>{formatRelativeTime(event.last_published_at)}</span>}
         </Metadata>
@@ -173,7 +193,9 @@ export function EventCard({
             <span className="text-slate">+{(event.source_count ?? 0) - 1}</span>
           )}
           <span className="text-muted" aria-hidden="true">·</span>
-          <span>{event.article_count} {event.article_count === 1 ? 'article' : 'articles'}</span>
+          <SourceListLink hash={event.hash} title={event.title}>
+            {event.article_count} {event.article_count === 1 ? 'article' : 'articles'}
+          </SourceListLink>
           {!isStale && !isDeveloping && event.last_published_at && (
             <>
               <span className="text-muted" aria-hidden="true">·</span>
