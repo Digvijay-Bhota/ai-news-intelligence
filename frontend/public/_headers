@@ -1,0 +1,14 @@
+# Security headers for static files served without the Worker. Keep in step with
+# src/lib/security-headers.ts (checked by tests/security-headers.test.ts).
+/*
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
+  X-Frame-Options: DENY
+  Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'
+
+# vinext writes this rule when there is no public/_headers; a public/_headers file replaces
+# vinext's, so it is repeated here.
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
