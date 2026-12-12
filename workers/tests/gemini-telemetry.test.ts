@@ -501,9 +501,19 @@ describe('Gemini attempt telemetry (local D1)', () => {
     const src = await bindings.DB
       .prepare("INSERT INTO sources (name, feed_url, base_url, source_type, active) VALUES ('Tel Wire', 'https://feeds.tel.test/rss', 'https://tel.test', 'rss', 0) RETURNING id")
       .first<{ id: number }>();
-    await bindings.DB
-      .prepare("INSERT INTO events (event_hash, title, description, severity, status) VALUES ('tel-existing', 'Existing event', 'Already tracked', 'high', 'active')")
-      .run();
+    // The existing event needs an article in the 72-hour window and shared words
+    // with the new one, or the candidate pre-filter skips the match request.
+    const existing = await bindings.DB
+      .prepare("INSERT INTO events (event_hash, title, description, severity, status) VALUES ('tel-existing', 'Acme telemetry outage', 'Already tracked', 'high', 'active') RETURNING id")
+      .first<{ id: number }>();
+    const earlier = await bindings.DB
+      .prepare(
+        `INSERT INTO articles_raw (external_id, source_id, title, url, published_at, fetched_at, status)
+         VALUES ('tel-ext-0', ?1, 'Acme telemetry outage hits users', 'https://tel.test/a0', 1764996400, 1764996400, 'processed') RETURNING id`
+      )
+      .bind(src!.id)
+      .first<{ id: number }>();
+    await bindings.DB.prepare('INSERT INTO article_events (article_raw_id, event_id) VALUES (?1, ?2)').bind(earlier!.id, existing!.id).run();
     const article = await bindings.DB
       .prepare(
         `INSERT INTO articles_raw (external_id, source_id, title, url, summary, raw_content, published_at, fetched_at, language, status)
@@ -515,7 +525,7 @@ describe('Gemini attempt telemetry (local D1)', () => {
     stubGemini(({ prompt }) => {
       if (prompt.includes('semantic event matching engine')) return ok('{"match": false, "event_id": null}', { totalTokenCount: 30 })();
       if (prompt.includes('Analyze this article')) {
-        return ok(JSON.stringify({ summary: 'S', topics: ['AI'], events: [{ title: 'New event', description: 'D', severity: 'low' }] }), { totalTokenCount: 50 })();
+        return ok(JSON.stringify({ summary: 'S', topics: ['AI'], events: [{ title: 'Acme telemetry outage widens', description: 'D', severity: 'low' }] }), { totalTokenCount: 50 })();
       }
       return ok('community proposal', { totalTokenCount: 20 })();
     });
