@@ -197,8 +197,19 @@ repository). Read-only unless stated.
 
 **Backend**
 
-- `GET <backend-url>/api/v1/health` returns `status: "healthy"`. This endpoint does **not** touch
-  D1, so it only proves the Worker is up.
+- `GET <backend-url>/api/v1/health` returns HTTP 200 with `status: "healthy"`. It makes two small
+  D1 reads (the latest completed pipeline run and the active sources' health rows; about 13 rows)
+  and returns HTTP 503 with `status: "degraded"` and `degraded_reasons` when:
+  - `pipeline_stale`: no pipeline run has completed in the last 3 hours;
+  - `all_sources_breaker_open`: every active source's circuit breaker is open;
+  - `no_active_sources`: no active source has a feed URL;
+  - `database_unavailable`: D1 could not be read (for example, the daily read limit was reached).
+
+  It reports only counts and timestamps (`pipeline.last_success_at`, `sources.active`,
+  `sources.healthy`, `sources.breaker_open`) and the deployed version (`deployment.version_id` and
+  `deployment.deployed_at`, which match `wrangler deployments list`); no source names, URLs or
+  error text. Right after a deploy, a 200 shows the new version is serving and the last run is
+  recent; it does not prove the next cron will succeed.
 - `npx wrangler tail ai-news-intelligence --format pretty` during the next hourly cron
   (`0 * * * *`): no insert errors. After 0014, an error naming `image_url`/`image_credit` means
   the migration is missing.
@@ -223,6 +234,26 @@ repository). Read-only unless stated.
 
 Data on these pages comes through the backend binding. A page that loads but shows its error
 state points at the backend, `HMAC_SECRET` mismatch, or schema.
+
+**External uptime monitor (set up by the owner)**
+
+The owner points a free external monitor at the health URL, so a degraded state sends them an
+email. Nothing in this repository creates or changes the monitor. For example, with UptimeRobot's
+free plan:
+
+1. Create a monitor of type **HTTP(s)** for `<backend-url>/api/v1/health`, method `GET`.
+2. Set the interval to 5 minutes or longer. Each check reads about 13 D1 rows and writes one
+   rate-limit row, so 5-minute checks use about 4,000 of the 5 million rows read per day.
+3. Leave the expected status at "2xx": HTTP 503 (degraded) and network errors both count as down.
+   Optionally add a keyword check for `"status":"healthy"`.
+4. Add the owner's email as the alert contact. Allow one or two failed checks before alerting if
+   short D1 hiccups cause noise.
+
+When an alert arrives, open the health URL: `degraded_reasons` says which check failed. For
+`pipeline_stale`, look at the latest rows in `pipeline_jobs` (read-only); for
+`all_sources_breaker_open`, at `source_health`; for `database_unavailable`, at the D1 metrics in
+the Cloudflare dashboard (daily read limit). Do not roll back or change data because of an alert
+without the owner's approval.
 
 ## E. Rollback and recovery
 
