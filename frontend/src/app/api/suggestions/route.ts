@@ -6,34 +6,25 @@ import { getClientIpHeaders, withRateLimitHeaders } from '../../../utils/bff';
 export const runtime = 'edge';
 
 const BACKEND_PATH = '/api/v1/suggestions';
-const MAX_ERROR_LENGTH = 200;
+const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' } as const;
+const GENERIC_BACKEND_ERROR = 'Something went wrong. Please try again later.';
 
-function shortBackendError(status: number, errorText: string): string {
-  try {
-    const parsed = JSON.parse(errorText) as { error?: unknown };
-    if (typeof parsed?.error === 'string') {
-      const trimmed = parsed.error.trim();
-      if (trimmed) return trimmed.slice(0, MAX_ERROR_LENGTH);
-    }
-  } catch {
-    // Non-JSON error body falls back to fixed status-specific message below.
-  }
-
-  if (status === 429) return 'Too many suggestions right now. Please try again later.';
+function fixedErrorForStatus(status: number): string | null {
   if (status === 400) return 'Please check your suggestion and try again.';
-  return 'Unable to submit suggestion right now.';
+  if (status === 429) return 'Too many suggestions right now. Please try again later.';
+  return null;
 }
 
 export async function POST(request: NextRequest) {
   try {
     const secret = env.HMAC_SECRET;
     if (!secret) {
-      return NextResponse.json({ error: 'Missing HMAC_SECRET' }, { status: 500, headers: { 'Cache-Control': 'no-store' } });
+      return NextResponse.json({ error: 'Missing HMAC_SECRET' }, { status: 500, headers: NO_STORE_HEADERS });
     }
 
     const backend = env.BACKEND_API;
     if (!backend || typeof backend.fetch !== 'function') {
-      return NextResponse.json({ error: 'Missing BACKEND_API binding' }, { status: 500, headers: { 'Cache-Control': 'no-store' } });
+      return NextResponse.json({ error: 'Missing BACKEND_API binding' }, { status: 500, headers: NO_STORE_HEADERS });
     }
 
     let parsed: Record<string, unknown>;
@@ -41,11 +32,11 @@ export async function POST(request: NextRequest) {
       const rawText = await request.text();
       const value = JSON.parse(rawText) as unknown;
       if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-        return NextResponse.json({ error: 'Request body must be a JSON object' }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
+        return NextResponse.json({ error: 'Request body must be a JSON object' }, { status: 400, headers: NO_STORE_HEADERS });
       }
       parsed = value as Record<string, unknown>;
     } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400, headers: NO_STORE_HEADERS });
     }
 
     const forward: Record<string, unknown> = {};
@@ -75,28 +66,33 @@ export async function POST(request: NextRequest) {
     const backendRes = await backend.fetch(backendReq);
 
     if (!backendRes.ok) {
-      const errorText = await backendRes.text();
-      const headers: Record<string, string> = { 'Cache-Control': 'no-store' };
-      const retryAfter = backendRes.headers.get('Retry-After');
-      if (retryAfter) headers['Retry-After'] = retryAfter;
-      return withRateLimitHeaders(
-        NextResponse.json(
-          { error: shortBackendError(backendRes.status, errorText) },
-          { status: backendRes.status, headers },
-        ),
-        backendRes,
+      await backendRes.body?.cancel?.().catch(() => {});
+      const fixedMessage = fixedErrorForStatus(backendRes.status);
+      if (fixedMessage !== null) {
+        const headers: Record<string, string> = { ...NO_STORE_HEADERS };
+        const retryAfter = backendRes.headers.get('Retry-After');
+        if (retryAfter) headers['Retry-After'] = retryAfter;
+        return withRateLimitHeaders(
+          NextResponse.json({ error: fixedMessage }, { status: backendRes.status, headers }),
+          backendRes,
+        );
+      }
+
+      return NextResponse.json(
+        { error: GENERIC_BACKEND_ERROR },
+        { status: 502, headers: NO_STORE_HEADERS },
       );
     }
 
     const data = await backendRes.json();
     return withRateLimitHeaders(
-      NextResponse.json(data, { status: backendRes.status, headers: { 'Cache-Control': 'no-store' } }),
+      NextResponse.json(data, { status: backendRes.status, headers: NO_STORE_HEADERS }),
       backendRes,
     );
   } catch (error: unknown) {
     // Log only the error name so suggestion message text can never reach logs.
     const name = error instanceof Error ? error.name : 'UnknownError';
     console.error('BFF POST /api/suggestions failed:', name);
-    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500, headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ error: GENERIC_BACKEND_ERROR }, { status: 502, headers: NO_STORE_HEADERS });
   }
 }

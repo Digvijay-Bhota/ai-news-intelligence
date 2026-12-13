@@ -218,8 +218,8 @@ necessarily the latest `main`.
 - **Content Security Policy is report-only.** Violations are not blocked yet, and no report
   endpoint collects them.
 - **Rate-limit records keep client IP addresses.** `rate_limit_logs` stores the IP address used
-  for rate limiting and has no automatic deletion; the [Privacy page](https://frontend.ai-news-intelligence.workers.dev/privacy)
-  says so.
+  for rate limiting, and older rate-limit records are deleted automatically; the
+  [Privacy page](https://frontend.ai-news-intelligence.workers.dev/privacy) says so.
 - **The digest setting has no effect.** Settings offers a "Digest Frequency" choice, but the site
   collects no email address and sends no email.
 - **Single environment.** There is no separate staging deployment. Local development uses

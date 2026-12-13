@@ -61,6 +61,8 @@ describe('static trust pages', () => {
     expect(text).toContain('ai_news_user_id');
     expect(text).toContain('IP address');
     expect(text).toMatch(/No email address is asked for or stored/);
+    expect(text).toMatch(/Older rate-limit records\s+are deleted automatically/i);
+    expect(text).not.toMatch(/There is no automatic deletion/i);
     expect(text).toContain('Suggestions');
     expect(text).toMatch(/only your message and its selected type/);
     expect(text).toMatch(/do not include personal details/i);

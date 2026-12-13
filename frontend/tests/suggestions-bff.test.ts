@@ -109,18 +109,18 @@ describe('BFF /api/suggestions Route', () => {
     expect(sentReq.headers.get('X-HMAC-Signature')).toBe(expectedSig);
   });
 
-  it('passes through 400 and 429 status codes with short error messages', async () => {
+  it('passes through 400 and 429 with fixed short error messages and never echoes backend text', async () => {
     testEnv.BACKEND_API = {
       fetch: vi
         .fn()
         .mockResolvedValueOnce(
-          new Response(JSON.stringify({ success: false, error: 'message must be 5 to 500 characters' }), {
+          new Response(JSON.stringify({ success: false, error: 'secret-backend-400-text' }), {
             status: 400,
             headers: { 'Content-Type': 'application/json' },
           }),
         )
         .mockResolvedValueOnce(
-          new Response(JSON.stringify({ success: false, error: 'Rate limit exceeded' }), {
+          new Response(JSON.stringify({ success: false, error: 'secret-backend-429-text' }), {
             status: 429,
             headers: { 'Content-Type': 'application/json', 'Retry-After': '3600', 'X-RateLimit-Remaining': '0' },
           }),
@@ -129,16 +129,42 @@ describe('BFF /api/suggestions Route', () => {
 
     const res400 = await routeModule.POST(makePostRequest(JSON.stringify({ message: 'abc', kind: 'idea' })));
     expect(res400.status).toBe(400);
-    expect(await res400.json()).toEqual({ error: 'message must be 5 to 500 characters' });
+    const body400 = await res400.json() as { error: string };
+    expect(body400).toEqual({ error: 'Please check your suggestion and try again.' });
+    expect(JSON.stringify(body400)).not.toContain('secret-backend-400-text');
 
     const res429 = await routeModule.POST(makePostRequest(JSON.stringify({ message: 'Valid suggestion', kind: 'idea' })));
     expect(res429.status).toBe(429);
     expect(res429.headers.get('Retry-After')).toBe('3600');
     expect(res429.headers.get('X-RateLimit-Remaining')).toBe('0');
-    expect(await res429.json()).toEqual({ error: 'Rate limit exceeded' });
+    const body429 = await res429.json() as { error: string };
+    expect(body429).toEqual({ error: 'Too many suggestions right now. Please try again later.' });
+    expect(JSON.stringify(body429)).not.toContain('secret-backend-429-text');
   });
 
-  it('never logs the suggestion message text across success, error, or thrown paths', async () => {
+  it.each([401, 403, 404, 500, 503])(
+    'maps backend %i to generic 502 with fixed message and no backend text',
+    async (status) => {
+      const backendSecret = `internal-detail-${status}-leaked`;
+      testEnv.BACKEND_API = {
+        fetch: vi.fn().mockResolvedValueOnce(
+          new Response(JSON.stringify({ success: false, error: backendSecret }), {
+            status,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        ),
+      };
+
+      const res = await routeModule.POST(makePostRequest(JSON.stringify({ message: 'Valid suggestion', kind: 'idea' })));
+      expect(res.status).toBe(502);
+      expect(res.headers.get('Cache-Control')).toBe('no-store');
+      const body = await res.json();
+      expect(body).toEqual({ error: 'Something went wrong. Please try again later.' });
+      expect(JSON.stringify(body)).not.toContain(backendSecret);
+    },
+  );
+
+  it('maps network failure to generic 502 with fixed message and never logs message text', async () => {
     const secretText = 'zq-private-suggestion-phrase-8472';
     const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) =>
       vi.spyOn(console, m).mockImplementation(() => {}),
@@ -156,7 +182,8 @@ describe('BFF /api/suggestions Route', () => {
     await routeModule.POST(makePostRequest(JSON.stringify({ message: secretText, kind: 'idea' })));
     await routeModule.POST(makePostRequest(`{bad ${secretText}`));
     const resErr = await routeModule.POST(makePostRequest(JSON.stringify({ message: secretText, kind: 'idea' })));
-    expect(resErr.status).toBe(500);
+    expect(resErr.status).toBe(502);
+    expect(await resErr.json()).toEqual({ error: 'Something went wrong. Please try again later.' });
 
     const logged = spies
       .flatMap((s) => s.mock.calls)

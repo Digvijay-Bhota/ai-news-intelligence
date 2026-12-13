@@ -45,8 +45,8 @@ export default function PrivacyPage() {
       <InfoSection title="IP addresses">
         <p>
           To limit how many requests one visitor can make per minute, the server records your IP address with the API
-          path, the minute and a request count. These records are not linked to the cookie ID. There is no automatic
-          deletion of them yet.
+          path, the minute and a request count. These records are not linked to the cookie ID. Older rate-limit records
+          are deleted automatically.
         </p>
       </InfoSection>
 
