@@ -45,8 +45,17 @@ export default function PrivacyPage() {
       <InfoSection title="IP addresses">
         <p>
           To limit how many requests one visitor can make per minute, the server records your IP address with the API
-          path, the minute and a request count. These records are not linked to the cookie ID. There is no automatic
-          deletion of them yet.
+          path, the minute and a request count. These records are not linked to the cookie ID. Older rate-limit records
+          are deleted automatically.
+        </p>
+      </InfoSection>
+
+      <InfoSection title="Suggestions">
+        <p>
+          If you submit feedback through the suggestion box, only your message and its selected type (idea, bug, or
+          other) are stored, and they are not linked to the cookie ID. We do not ask for a name or email, so do not
+          include personal details in your message. Rate limiting for suggestions uses your client IP address as already
+          described on this page.
         </p>
       </InfoSection>
 
