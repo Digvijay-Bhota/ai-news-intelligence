@@ -71,7 +71,7 @@ export default function TopicPage({ params }: { params: Promise<{ slug: string }
               Latest intelligence and updates for {topicName}.
             </p>
           </div>
-          <FollowButton targetType="topic" targetId={slug} label={`Follow ${topicName}`} />
+          <FollowButton targetType="topic" targetId={slug} targetName={topicName} label={`Follow ${topicName}`} />
         </div>
       </div>
 

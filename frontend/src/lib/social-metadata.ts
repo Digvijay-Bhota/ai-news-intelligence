@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { plural } from './utils';
 
 /** Public origin of the production frontend; absolute URLs in share tags and the sitemap use it. */
 export const SITE_URL = 'https://frontend.ai-news-intelligence.workers.dev';
@@ -34,7 +35,7 @@ export function socialMetadata({ title, description, path }: { title: string; de
 
 /** Share text for an event page: its title and coverage counts only. */
 export function eventShareDescription(articles: number, sources: number): string {
-  const a = `${articles} ${articles === 1 ? 'article' : 'articles'}`;
-  const s = `${sources} ${sources === 1 ? 'source' : 'sources'}`;
+  const a = plural(articles, 'article');
+  const s = plural(sources, 'source');
   return `AI brief of this story from ${a} across ${s}, with links to the original reporting.`;
 }

@@ -7,30 +7,25 @@
 
 import React from 'react';
 import { ClaimComparison, ClaimComparisonMetadata, Article } from '../types';
+import { plural } from '../lib/utils';
+import { claimPerspectiveBadge, deriveFallbackSingleSource, resolveClaimSource } from '../lib/storyMedia';
 
 interface ClaimComparisonCardProps {
   claim_comparisons: ClaimComparison[];
   claim_comparison_metadata: ClaimComparisonMetadata | null;
   articles?: Article[];
+  totalSources?: number;
 }
 
-function ClaimStatusBadge({ status }: { status: string }) {
-  const norm = status.toLowerCase();
+function ClaimStatusBadge({ label, type }: { label: string; type: 'positive' | 'breaking' | 'developing' | 'default' }) {
   let classes = 'bg-surface-subtle text-charcoal border-border';
-  let label = status;
 
-  if (norm === 'consensus') {
+  if (type === 'positive') {
     classes = 'bg-positive-soft text-positive border-positive-border';
-    label = 'Newsroom Consensus';
-  } else if (norm === 'disputed') {
+  } else if (type === 'breaking') {
     classes = 'bg-breaking-soft text-breaking border-breaking-border';
-    label = 'Conflicting Coverage';
-  } else if (norm === 'evolving') {
+  } else if (type === 'developing') {
     classes = 'bg-accent-soft text-accent border-accent-border';
-    label = 'Rapidly Evolving';
-  } else if (norm === 'unconfirmed') {
-    classes = 'bg-developing-soft text-developing border-developing-border';
-    label = 'Single-Source / Unconfirmed';
   }
 
   return (
@@ -43,12 +38,17 @@ function ClaimStatusBadge({ status }: { status: string }) {
 export function ClaimComparisonCard({
   claim_comparisons,
   articles = [],
+  totalSources,
 }: ClaimComparisonCardProps) {
   // Article lookup map for links
   const articleById = new Map<number, Article>();
   for (const a of articles) {
     articleById.set(a.id, a);
   }
+  const eventSourceCount = typeof totalSources === 'number'
+    ? totalSources
+    : new Set(articles.map(a => a.source?.trim()).filter(Boolean)).size;
+  const fallbackSingleSource = deriveFallbackSingleSource(articles);
 
   if (!claim_comparisons || claim_comparisons.length === 0) {
     return (
@@ -93,8 +93,8 @@ export function ClaimComparisonCard({
             </h2>
           </div>
           <p className="text-xs text-slate font-mono">
-            {claim_comparisons.length} discrete factual claims analyzed
-            {consensusCount > 0 && ` · ${consensusCount} consensus`}
+            {plural(claim_comparisons.length, 'discrete factual claim')} analyzed
+            {eventSourceCount >= 2 && consensusCount > 0 && ` · ${consensusCount} consensus`}
             {disputedCount > 0 && ` · ${disputedCount} disputed`}
           </p>
         </div>
@@ -105,7 +105,9 @@ export function ClaimComparisonCard({
 
       {/* ── Claims List ── */}
       <div className="space-y-4">
-        {claim_comparisons.map((item, i) => (
+        {claim_comparisons.map((item, i) => {
+          const badge = claimPerspectiveBadge(item.status, eventSourceCount);
+          return (
           <div
             key={i}
             className="p-4 rounded-lg bg-surface-subtle border border-border"
@@ -115,16 +117,18 @@ export function ClaimComparisonCard({
                 {item.claim}
               </h3>
               <div className="shrink-0">
-                <ClaimStatusBadge status={item.status} />
+                <ClaimStatusBadge label={badge.label} type={badge.type} />
               </div>
             </div>
 
             {/* Reporting Outlets */}
             <div className="space-y-2 pt-2 border-t border-divider">
-              {item.sources.map((src, s) => (
+              {item.sources.map((src, s) => {
+                const resolved = resolveClaimSource(src, articleById, fallbackSingleSource);
+                return (
                 <div key={s} className="text-xs flex items-start gap-2.5">
                   <span className="font-bold text-ink shrink-0 w-28 truncate pt-0.5">
-                    {src.source_name}:
+                    {resolved.name}:
                   </span>
                   <div className="flex-1 min-w-0">
                     <p className="text-charcoal leading-relaxed">
@@ -140,7 +144,7 @@ export function ClaimComparisonCard({
                               href={article.url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="text-[10px] text-accent hover:underline font-mono truncate max-w-xs rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                              className="inline-flex min-h-[44px] items-center py-2 text-[10px] text-accent hover:underline font-mono truncate max-w-xs rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                             >
                               ↗ {article.title}
                             </a>
@@ -154,10 +158,12 @@ export function ClaimComparisonCard({
                     )}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
     </section>
   );

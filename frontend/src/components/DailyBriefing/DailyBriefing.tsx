@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { loadDailyBriefing, MAX_STORIES, MIN_FULL_BRIEFING, type DailyBriefingResult } from '../../lib/dailyBriefing';
+import { plural } from '../../lib/utils';
 import { BriefingStoryCard } from './BriefingStoryCard';
 import { DailyBriefingEmpty, DailyBriefingError, DailyBriefingSkeleton } from './BriefingStates';
 
@@ -47,7 +48,7 @@ export function DailyBriefing() {
           </p>
           {stories.length > 0 && (
             <p className="font-mono text-xs font-semibold uppercase tracking-widest text-slate tabular-nums">
-              {stories.length} {stories.length === 1 ? 'story' : 'stories'}
+              {plural(stories.length, 'story', 'stories')}
             </p>
           )}
         </div>
@@ -75,7 +76,7 @@ export function DailyBriefing() {
             >
               Fewer stories are available today — only {stories.length === 1 ? 'one recent story has' : `${stories.length} recent stories have`} a
               completed summary so far.{' '}
-              <Link href="/events" className="rounded font-semibold text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+              <Link href="/events" className="inline-flex min-h-[44px] items-center py-2 rounded font-semibold text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
                 Browse all events
               </Link>
             </p>
@@ -103,7 +104,7 @@ export function DailyBriefing() {
             <p className="font-sans text-xs text-muted">You&apos;re all caught up</p>
             <Link
               href="/events"
-              className="inline-flex items-center gap-1.5 rounded font-sans text-xs font-bold uppercase tracking-widest text-slate hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="inline-flex min-h-[44px] items-center gap-1.5 py-2 rounded font-sans text-xs font-bold uppercase tracking-widest text-slate hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               View all events <span aria-hidden="true">→</span>
             </Link>

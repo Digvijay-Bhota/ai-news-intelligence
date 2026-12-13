@@ -7,6 +7,7 @@ import type { FollowTargetType } from '../types';
 interface FollowButtonProps {
   targetType: FollowTargetType;
   targetId: string;
+  targetName?: string;
   label?: string;
   compact?: boolean;
   className?: string;
@@ -15,6 +16,7 @@ interface FollowButtonProps {
 export function FollowButton({
   targetType,
   targetId,
+  targetName,
   label,
   compact = false,
   className = '',
@@ -41,6 +43,8 @@ export function FollowButton({
   };
 
   const defaultText = label ? label : `Follow ${targetType.charAt(0).toUpperCase() + targetType.slice(1)}`;
+  const accessibleTarget = targetName?.trim() || (targetType === 'event' ? 'event' : targetId);
+  const accessibleLabel = following ? `Unfollow ${accessibleTarget}` : `Follow ${accessibleTarget}`;
 
   if (compact) {
     return (
@@ -51,7 +55,7 @@ export function FollowButton({
         onMouseLeave={() => setIsHovered(false)}
         disabled={!isReady || isPending}
         aria-pressed={following}
-        aria-label={following ? `Unfollow ${targetId}` : `Follow ${targetId}`}
+        aria-label={accessibleLabel}
         className={`inline-flex items-center justify-center font-medium rounded transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 text-xs px-2 py-0.5 ${
           following
             ? isHovered
@@ -86,7 +90,7 @@ export function FollowButton({
       onMouseLeave={() => setIsHovered(false)}
       disabled={!isReady || isPending}
       aria-pressed={following}
-      aria-label={following ? `Unfollow ${targetId}` : `Follow ${targetId}`}
+      aria-label={accessibleLabel}
       className={`inline-flex items-center justify-center font-medium rounded-lg text-sm px-3.5 py-1.5 transition-all shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50 ${
         following
           ? isHovered
