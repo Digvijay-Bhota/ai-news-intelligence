@@ -116,3 +116,17 @@ export function categoryForTopics(topics: readonly string[]): Category {
   }
   return best === null ? DEFAULT_CATEGORY : CATEGORY_ORDER[best];
 }
+
+/**
+ * The category of an event, or null when nothing maps. An event has no stored
+ * topics of its own, so this uses what the caller already holds, with no query:
+ * the topics of its articles when given (event detail), else the words and
+ * adjacent word pairs of its title (event list).
+ */
+export function eventCategory(title: string, topics: readonly string[] = []): Category | null {
+  if (topics.some((topic) => topicCategory(topic) !== null)) return categoryForTopics(topics);
+  const words = topicKey(title).split(' ').filter(Boolean);
+  const candidates = [...words];
+  for (let i = 0; i + 1 < words.length; i++) candidates.push(`${words[i]} ${words[i + 1]}`);
+  return candidates.some((candidate) => topicCategory(candidate) !== null) ? categoryForTopics(candidates) : null;
+}

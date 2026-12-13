@@ -46,6 +46,20 @@ export async function checkPublicRateLimit(
 }
 
 /**
+ * Check a per-client (IP-based) limit with an explicit window and maximum,
+ * for endpoints that need a tighter limit than the public default.
+ */
+export async function checkClientRateLimit(
+  request: Request,
+  endpoint: string,
+  windowSeconds: number,
+  maxRequests: number,
+  env: Env
+): Promise<{ allowed: boolean; remaining: number; resetAt: number; limit: number }> {
+  return checkRateLimit(getClientIp(request), endpoint, windowSeconds, maxRequests, env);
+}
+
+/**
  * Check internal (token-based) rate limit.
  */
 export async function checkInternalRateLimit(

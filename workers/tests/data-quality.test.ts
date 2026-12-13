@@ -19,7 +19,7 @@ import { route } from '../src/router';
 import { runPipeline } from '../src/tasks/orchestrator';
 import { buildSignedRequest } from '../src/utils/hmac';
 import { capSeverity, cappedSeveritySql } from '../src/utils/severity';
-import { CATEGORIES, CATEGORY_TOPICS, categoryForTopics, topicCategory, topicKey } from '../src/utils/categories';
+import { CATEGORIES, CATEGORY_TOPICS, categoryForTopics, eventCategory, topicCategory, topicKey } from '../src/utils/categories';
 import { relevanceDropReason } from '../src/utils/relevance';
 import { createMockEnv, TEST_SECRET } from './setup';
 import type { Env } from '../src/types';
@@ -156,6 +156,15 @@ describe('categories', () => {
     expect(categoryForTopics(['NVIDIA', 'Policy', 'Gadgets'])).toBe('policy');
     expect(categoryForTopics(['Black Friday'])).toBe('tech');
     expect(categoryForTopics([])).toBe('tech');
+  });
+
+  it('gives an event a mapped category from topics, else from title words, else null', () => {
+    expect(eventCategory('Anything', ['Gaming', 'AI'])).toBe('ai');
+    expect(eventCategory('Retailer breach', ['Jensen Huang'])).toBeNull();
+    expect(eventCategory('OpenAI ships a new model')).toBe('ai');
+    expect(eventCategory('Self-driving cars stall in Phoenix')).toBe('transportation');
+    expect(eventCategory('Quarterly results beat estimates')).toBeNull();
+    expect(eventCategory('')).toBeNull();
   });
 
   it('maps every topic key to one category and every key is already normalized', () => {
