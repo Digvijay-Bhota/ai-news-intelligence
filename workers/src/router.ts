@@ -35,10 +35,12 @@ import { createDbClient } from './db/client';
 import { withCache, withCacheBestEffort, generateCacheKey, getCache } from './utils/cache';
 import {
   EVENTS_CACHE_TTL_SECONDS,
+  attachLeadImages,
   eventsShapeKey,
   filterEventsPayload,
   isDefaultShape,
   isPrecomputedShape,
+  loadLeadImages,
   type EventsPayload,
   type EventsShape,
 } from './utils/events-cache';
@@ -198,12 +200,14 @@ async function getDefaultEventsPayload(env: Env): Promise<EventsPayload> {
     eventsShapeKey({}),
     async () => {
       const dbResult = await createDbClient(env).getActiveEvents(now, {});
+      // One more statement for the lead images of all listed events (none if there are none).
+      const images = await loadLeadImages(env, dbResult.items.map(e => e.id));
       return {
-        items: dbResult.items.map(e => ({
+        items: attachLeadImages(dbResult.items.map(e => ({
           ...e,
           category: eventCategory(e.title),
           freshness: getEventFreshness(e.last_published_at, e.article_count, now)
-        })) as EventsPayload['items'],
+        })), images) as EventsPayload['items'],
         summary: dbResult.summary,
         generated_at: now,
       };

@@ -203,6 +203,76 @@ describe('GET /api/v1/events KV cache', () => {
   });
 });
 
+describe('GET /api/v1/events default-shape D1 fallback: lead images', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const NOW_S = () => Math.floor(Date.now() / 1000);
+  function dbWithItems(imageRows: unknown[]) {
+    const state = { imageStatements: 0, imageBinds: [] as unknown[][], batches: 0 };
+    const db = {
+      prepare(sql: string) {
+        const stmt = {
+          bind(...params: unknown[]) { if (sql.includes('json_each')) state.imageBinds.push(params); return stmt; },
+          async first() { return sql.includes('rate_limit_logs') ? { request_count: 1 } : null; },
+          async run() { return { success: true, meta: { changes: 0 } }; },
+          async all() {
+            if (sql.includes('json_each')) { state.imageStatements += 1; return { results: imageRows }; }
+            return { results: [] };
+          },
+        };
+        return stmt;
+      },
+      async batch(stmts: unknown[]) {
+        state.batches += 1;
+        return stmts.map((_s, i) => ({
+          results: i === 0
+            ? [{ total: 2, developing: 1, active: 1, stale: 0 }]
+            : [
+                { id: 7, hash: 'h7', title: 'Model release', description: null, severity: 'info', started_at: 1, article_count: 3, last_published_at: NOW_S() },
+                { id: 8, hash: 'h8', title: 'Another story', description: null, severity: 'info', started_at: 1, article_count: 2, last_published_at: NOW_S() },
+              ],
+        }));
+      },
+    };
+    return { db: db as unknown as D1Database, state };
+  }
+
+  it('adds the lead image with one extra statement for all listed events, and serves it from KV afterwards', async () => {
+    const { db, state } = dbWithItems([
+      { event_id: 7, image_url: 'https://platform.theverge.com/a.jpg', image_credit: 'Credit', link: 'https://www.theverge.com/a', source: 'The Verge' },
+    ]);
+    const env = createMockEnv({ DB: db, CACHE: createMockKVNamespace() });
+    const first = (await (await get('/api/v1/events', env)).json()) as any;
+    const second = (await (await get('/api/v1/events', env)).json()) as any;
+    expect(state.batches).toBe(1);
+    expect(state.imageStatements).toBe(1);
+    expect(JSON.parse(state.imageBinds[0][0] as string)).toEqual([7, 8]);
+    expect(first.data.items[0]).toMatchObject({ id: 7, image_url: 'https://platform.theverge.com/a.jpg', image_credit: 'Credit', image_link: 'https://www.theverge.com/a' });
+    expect(first.data.items[1]).toMatchObject({ id: 8, image_url: null, image_credit: null, image_link: null });
+    expect(second).toEqual(first);
+    expect(state.imageStatements).toBe(1);
+  });
+
+  it('serves the list without images when the image statement fails, and derives other shapes with the image fields', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { db } = dbWithItems([]);
+    const failing = {
+      ...(db as unknown as Record<string, unknown>),
+      prepare(sql: string) {
+        if (sql.includes('json_each')) throw new Error('D1 image query failed');
+        return (db as unknown as { prepare: (s: string) => unknown }).prepare(sql);
+      },
+      batch: (db as unknown as { batch: (s: unknown[]) => unknown }).batch,
+    } as unknown as D1Database;
+    const env = createMockEnv({ DB: failing, CACHE: createMockKVNamespace() });
+    const res = await get('/api/v1/events?min_articles=2', env);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as any;
+    expect(body.data.items.map((i: { id: number }) => i.id)).toEqual([7, 8]);
+    expect(body.data.items.every((i: { image_url: unknown }) => i.image_url === null)).toBe(true);
+  });
+});
+
 describe('pruneRateLimitLogs', () => {
   function capture() {
     const calls: { sql: string; params: unknown[] }[] = [];
