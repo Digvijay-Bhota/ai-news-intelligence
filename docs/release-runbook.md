@@ -1656,4 +1656,100 @@ approved write.
   `/api/v1/community/profile` still use the D1 rate limiter (backlog of releases 14 and 15).
 - Slow time to first byte and occasional stalls on `*.workers.dev` from the operator's location.
 
+### 2026-12-13 — release of `9b63b723d91356e9238ef1071ff9bb5c951c558e` (release 17)
+
+Released the mobile polish, event imagery and source-perspective fixes from PR #92, together with
+the release 16 record (#93). Frontend only: no migration, no backend change, no D1 change. Workers
+CI and Frontend CI passed on the exact commit (push to `main`; build guard: 199 files). Deployed
+manually with Wrangler 3.114.17 from a clean, locked worktree pinned to the exact commit, with
+`npm ci` and `npm run build` in `frontend/`. Times are UTC.
+
+**Source and pre-release state** (read-only):
+
+- Commit `9b63b723d91356e9238ef1071ff9bb5c951c558e`. Merged to `main` since release 16
+  (`fc2a4e5`), in order:
+
+  | PR | Merge commit | Change |
+  |---|---|---|
+  | #92 | `371255c` | Frontend only (30 files under `frontend/`): the event page shows the first article image as a hero, and Daily Briefing cards show it too. Only an `https:` URL is used (the API already limits `image_url` to the approved hosts), with an `Image: <credit>` line when `image_credit` is set and an "Original: <publisher> ↗" link to the article; otherwise the category tile, in the same 16:9 frame. The "Community insights and discussion threads will appear here." box is gone. Source Perspectives show the publisher name instead of `SOURCE #<id>` (from the loaded articles and coverage, no new request) and "Consensus" only when 2 or more sources back the event, "Single-source" otherwise. One `plural` helper for counts. The Follow button is named `Follow <event title>`. Inputs are 16px on mobile. Compact links, the header and the footer have 44px touch targets |
+  | #93 | `9b63b72` | Docs only: release 16 record |
+
+- Reviews of this session (read-only, `CC REVIEW` comments on the exact heads): #92 at `d80dd4b`
+  and #93 at `f4d52fc`, both approve with no blocking finding
+  ([#92](https://github.com/Digvijay-Bhota/ai-news-intelligence/pull/92#issuecomment-7678946034),
+  [#93](https://github.com/Digvijay-Bhota/ai-news-intelligence/pull/93#issuecomment-7678947115)).
+  #92 was merged first, pinned to `d80dd4b`. #93 was then behind `main`, so its branch was updated
+  (head `b37be47`; its diff against the reviewed head was empty), both CIs passed, and it was
+  merged pinned to `b37be47`.
+- Local validation at the #92 head: UI tests 5 files / 44 tests, unit tests 3 files / 36 tests,
+  typecheck, lint (0 errors, 1 existing `<img>` warning in `SourceChip.tsx`) and build (guard: 199
+  files, 0 leaks). The full suites were not run; CI on the commit stood in for them. A browser
+  pass before the merge was not possible: `vinext dev` in the review worktree answered HTTP 500 on
+  every page (cause not investigated), so layout was measured after the deploy.
+- `frontend/` at the release commit is identical to the reviewed #92 head (empty diff), and
+  `workers/` and `d1/` are unchanged since release 16.
+- Targets checked: `frontend/wrangler.toml` names Worker `frontend` with `BACKEND_API` →
+  `ai-news-intelligence`; `workers/wrangler.toml` has D1 `f174571c-041a-47aa-b59b-78e67b8fe176`
+  and no `[env.*]`. Secrets by name: `HMAC_SECRET` (frontend), `GEMINI_API_KEY` and `HMAC_SECRET`
+  (backend).
+- Before deploy, backend served `22d3d6cb-499e-4bf3-a1e9-eb7fdc49acfa` and frontend
+  `4d340025-7209-4f5c-b8eb-f6499db2f94e`, each at 100%. These are the rollback targets.
+- D1 recovery bookmark captured at 2026-12-13T19:41:41Z, before the deploy (no D1 change was
+  planned): `00000c1a-0000000e-00005140-718003187728493e57965c5eb4eb50af` (not restored).
+- Timing: the deploy ran inside the minute 40 to 50 window.
+
+**Deployment**:
+
+| Step | Time (UTC) | Before | After |
+|---|---|---|---|
+| Frontend deploy (`wrangler deploy`, no `--env`) | 19:41:59 to 19:42:15 | `4d340025-7209-4f5c-b8eb-f6499db2f94e` | `62c335eb-2456-4e8e-9af0-d831ff7341b9` (100%) |
+| Backend deploy | — | `22d3d6cb-499e-4bf3-a1e9-eb7fdc49acfa` | Not deployed; backend code unchanged |
+
+**Verification after deployment** (GET requests only; the browser run blocked every non-GET
+`/api/*` request and none was sent):
+
+- `wrangler deployments list --name frontend`: `62c335eb-2456-4e8e-9af0-d831ff7341b9` at 100%.
+- The six public routes (`/api/events`, `/api/events/<hash>`, `/api/articles/<id>`, `/api/feed`,
+  `/api/sources`, `/api/topics`) and the pages `/`, `/events`, `/topics`, `/suggest` and
+  `/events/<hash>`: HTTP 200 and **no `Set-Cookie`** (`curl -D`).
+- Browser check (Chromium, light and dark at 390 and 1280 px) of `/`, `/events`, `/topics`,
+  `/suggest` and the event page `ca8e293b…` ("Mustafa Suleyman Responds to Dario Amodei": one
+  article, from The Next Web, with an `image_url`): **20 of 20** with no console errors, page
+  errors, failed requests or HTTP errors, and no horizontal overflow. Background `rgb(246, 245,
+  241)` light, `rgb(19, 19, 21)` dark. The first run passed 16 of 20. The four failures were the
+  four event-page combinations, from three causes: two bugs in my script (a case-sensitive match
+  on "Single-source", which `innerText` returns upper-cased by CSS, and the community section
+  checked before it had loaded in one combination) and one finding about the data (no
+  `image_credit`; see the backlog below). The script was corrected, the credit line made optional
+  and the original-article link required, and the run repeated.
+- Event page: the image is visible and loaded from the allow-listed host `media.thenextweb.com`
+  (356 x 199 px at 390, 894 x 418 at 1280, inside the viewport); layout shift 0.017 at 390 and
+  0.01 at 1280. The attribution is the "Original: The Next Web ↗" link to the article (44px tall,
+  `target="_blank"`, `rel="noopener noreferrer"`). No "Community insights" text on any page. Source
+  Perspectives shows "The Next Web" and the "Single-source" badge where the API sends "Source #7"
+  and an `unconfirmed` status. The counts read "1 article" and "1 source"; no page contains "1
+  articles", "1 sources" or "1 citations". The Follow button is named `Follow Mustafa Suleyman
+  Responds to Dario Amodei`. The story reaction row has its 4 buttons and the Community Discussion
+  loads.
+- Measured sizes: the `/suggest` textarea and inputs are 16px at 390 (14px at 1280, by design
+  with `sm:text-sm`). On `/`, the 5 "N citations" links and the 5 "Read the full story" links are
+  all at least 44px tall at both widths. Header and footer links are at least 44px tall on all
+  five pages; the footer is 217px tall at 390 (its links wrap) and 141px at 1280.
+- The backend was not changed, so no cron wait was needed. No D1 query was run.
+- No D1 Time Travel restore or rollback was required.
+
+**Rollback** (not needed): `npx wrangler rollback 4d340025-7209-4f5c-b8eb-f6499db2f94e --name
+frontend -m "<reason>"` (E). The backend is untouched and no migration was applied.
+
+**Backlog from this release** (none blocks it):
+
+- `image_credit` is null for all 21 image-bearing articles among the 30 newest feed items (checked
+  2026-12-13), so no "Image: <credit>" line renders; the only attribution is the "Original:
+  <publisher> ↗" link. Consider using the publisher name as the credit when `image_credit` is null.
+- Images carry `alt=""` and rely on the site-wide `Referrer-Policy:
+  strict-origin-when-cross-origin`; a descriptive `alt` (the event title) and a per-image
+  `referrerPolicy` could follow.
+- `ClaimComparisonCard.tsx` is imported by no page, so the edits to it in #92 have no effect; it is
+  a candidate for removal.
+
 Record each future release here in the same form.
