@@ -1,6 +1,12 @@
 import { cookies } from 'next/headers';
 import { NextRequest } from 'next/server';
 
+/** The visitor id from the cookie, or null. Never sets a cookie, so it is safe on cacheable GETs. */
+export async function readUserId(): Promise<string | null> {
+  const cookieStore = await cookies();
+  return cookieStore.get('ai_news_user_id')?.value || null;
+}
+
 export async function getOrCreateUserId(request: NextRequest): Promise<string> {
   const cookieStore = await cookies();
   let userId = cookieStore.get('ai_news_user_id')?.value;
