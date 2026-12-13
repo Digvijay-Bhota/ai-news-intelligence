@@ -183,21 +183,26 @@ export interface EventsPrecomputeResult {
  * plus KV operations so far; the precompute is skipped if it would pass
  * EVENTS_PRECOMPUTE_INTERNAL_CAP. A D1 error throws; a failed KV put counts as
  * failed and the others still run. The caller wraps this in try/catch.
+ *
+ * `onListed`, if given, is called once with the hashes of every event that is in
+ * at least one precomputed list (no extra D1 or KV operation), before the puts.
+ * The reactions precompute (utils/reactions.ts) uses it.
  */
 export async function precomputeEventsCache(
   env: Env,
   nowSeconds: number,
-  internalUsed: number
+  internalUsed: number,
+  onListed?: (eventHashes: string[]) => void
 ): Promise<EventsPrecomputeResult> {
   const shapes = PRECOMPUTED_SHAPES.length;
   if (internalUsed + 1 + shapes > EVENTS_PRECOMPUTE_INTERNAL_CAP) {
     return { shapes, written: 0, failed: 0, skipped: 'budget' };
   }
   const rows = await createDbClient(env).getActiveEventStats();
+  const payloads = PRECOMPUTED_SHAPES.map((shape) => selectEvents(rows, nowSeconds, shape));
+  onListed?.([...new Set(payloads.flatMap((payload) => payload.items.map((item) => item.hash)))]);
   const results = await Promise.allSettled(
-    PRECOMPUTED_SHAPES.map((shape) =>
-      setCache(eventsShapeKey(shape), selectEvents(rows, nowSeconds, shape), env, EVENTS_CACHE_TTL_SECONDS)
-    )
+    PRECOMPUTED_SHAPES.map((shape, i) => setCache(eventsShapeKey(shape), payloads[i], env, EVENTS_CACHE_TTL_SECONDS))
   );
   const written = results.filter((r) => r.status === 'fulfilled').length;
   return { shapes, written, failed: shapes - written, skipped: null };

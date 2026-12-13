@@ -534,3 +534,21 @@ CREATE TABLE IF NOT EXISTS suggestions (
   message TEXT NOT NULL,
   kind TEXT NOT NULL
 );
+
+-- Migration 0019: reactions on stories and community posts (see d1/migrations/0019_reactions.sql)
+-- One reaction per (target_type, target_id, user_id). story: target_id is events.event_hash,
+-- reaction in insightful/important/watching/skeptical. post: target_id is community_posts.id,
+-- reaction in like/dislike. WITHOUT ROWID: one b-tree per write, no secondary index.
+CREATE TABLE IF NOT EXISTS reactions (
+  target_type TEXT NOT NULL,
+  target_id TEXT NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  reaction TEXT NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  PRIMARY KEY (target_type, target_id, user_id),
+  CHECK (
+    (target_type = 'story' AND reaction IN ('insightful', 'important', 'watching', 'skeptical'))
+    OR (target_type = 'post' AND reaction IN ('like', 'dislike'))
+  )
+) WITHOUT ROWID;
