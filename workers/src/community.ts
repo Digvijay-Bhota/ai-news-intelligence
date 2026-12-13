@@ -1,7 +1,8 @@
 import { requireAuthenticatedUser, requireScopes } from './middleware/auth';
 import type { Env } from './types';
 import type { AuthContext } from './middleware/auth';
-import { NotFoundError, BadRequestError, ForbiddenError } from './utils/errors';
+import { NotFoundError, BadRequestError, ForbiddenError, RateLimitError, WriteRateLimitError } from './utils/errors';
+import { applyClientRateLimit, type RateLimitInfo } from './middleware/rate-limit';
 import { parseBody } from './middleware/body-limit';
 import { createDbClient } from './db/client';
 
@@ -17,6 +18,33 @@ export function error(message: string, status = 400, extraHeaders?: Record<strin
     status,
     headers: { 'Content-Type': 'application/json', ...extraHeaders },
   });
+}
+
+/**
+ * Per-client (IP) limits for community writes, D1-backed and counted per hour. They replace the
+ * shared 100/min public limit on these routes. Vote PUT and DELETE share one counter.
+ */
+export const COMMUNITY_WRITE_WINDOW_SECONDS = 3600;
+export const COMMUNITY_WRITE_LIMITS = {
+  post: { endpoint: 'community:write:post', max: 5 },
+  reply: { endpoint: 'community:write:reply', max: 10 },
+  vote: { endpoint: 'community:write:vote', max: 60 },
+  report: { endpoint: 'community:write:report', max: 10 },
+} as const;
+export type CommunityWriteKind = keyof typeof COMMUNITY_WRITE_LIMITS;
+
+/** Distinct reporters needed to auto-flag a post. */
+export const COMMUNITY_REPORT_FLAG_THRESHOLD = 5;
+
+/** Count one write against the client's hourly limit; throws a 429 (with Retry-After) past the max. */
+export async function applyCommunityWriteLimit(request: Request, env: Env, kind: CommunityWriteKind): Promise<RateLimitInfo> {
+  const { endpoint, max } = COMMUNITY_WRITE_LIMITS[kind];
+  try {
+    return await applyClientRateLimit(request, endpoint, COMMUNITY_WRITE_WINDOW_SECONDS, max, env);
+  } catch (err) {
+    if (err instanceof RateLimitError) throw new WriteRateLimitError(err.message, err.retryAfter);
+    throw err;
+  }
 }
 
 /**
@@ -265,18 +293,23 @@ export async function handleReportCommunityPost(request: Request, env: Env, auth
   if (!post) throw new NotFoundError('Post not found');
   
   await ensureUserRow(env, userId);
-  await env.DB.prepare(
+  // One report per (post, user): the table's PRIMARY KEY (post_id, user_id) plus INSERT OR IGNORE
+  // keeps the first report. A repeat from the same user changes nothing and cannot add to the count.
+  const inserted = await env.DB.prepare(
     'INSERT OR IGNORE INTO community_reports (post_id, user_id, reason) VALUES (?, ?, ?)'
   ).bind(postId, userId, reason).run();
-  
-  const reports = await env.DB.prepare('SELECT COUNT(*) as count FROM community_reports WHERE post_id = ?').bind(postId).first<{ count: number }>();
-  if (reports && reports.count >= 5 && post.status === 'active') {
+  if ((inserted.meta?.changes ?? 1) === 0) return success(null);
+
+  const reports = await env.DB.prepare(
+    'SELECT COUNT(DISTINCT user_id) as count FROM community_reports WHERE post_id = ?'
+  ).bind(postId).first<{ count: number }>();
+  if (reports && reports.count >= COMMUNITY_REPORT_FLAG_THRESHOLD && post.status === 'active') {
     await env.DB.prepare(`UPDATE community_posts SET status = 'flagged' WHERE id = ? AND status = 'active'`).bind(postId).run();
     await env.DB.prepare(
       `INSERT INTO moderation_audits (post_id, actor, actor_role, previous_state, new_state, reason) VALUES (?, ?, ?, ?, ?, ?)`
     ).bind(postId, 'SYSTEM', 'SYSTEM', 'active', 'flagged', 'Report threshold reached').run();
   }
-  
+
   return success(null);
 }
 
