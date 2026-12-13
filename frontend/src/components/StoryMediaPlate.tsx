@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { categoryKey, categoryStyle } from '../lib/categories';
-import { httpsImageUrl, type ResolvedStoryImage } from '../lib/storyMedia';
+import { httpsImageUrl, imageLinkHostname, type ResolvedStoryImage } from '../lib/storyMedia';
 
 interface StoryMediaPlateProps {
   /** Optional card link around the visual frame; omit on standalone event pages. */
@@ -11,9 +11,13 @@ interface StoryMediaPlateProps {
   image?: ResolvedStoryImage | null;
   category?: string | null;
   lead?: boolean;
+  /** Show credit / Original link beneath the visual. Pass false for compact image-only event cards. */
+  showCaption?: boolean;
+  /** Descriptive alt text (event title on hero; decorative "" on story cards). */
+  alt?: string;
   /** Render taller hero proportions with visible figcaption styling. */
   variant?: 'card' | 'hero';
-  /** Hint eager loading for above-the-fold hero imagery. */
+  /** Hint eager loading for above-the-fold hero and lead card imagery. */
   priority?: boolean;
 }
 
@@ -22,6 +26,8 @@ export function StoryMediaPlate({
   image,
   category,
   lead = false,
+  showCaption = true,
+  alt = '',
   variant = 'card',
   priority = false,
 }: StoryMediaPlateProps) {
@@ -29,10 +35,13 @@ export function StoryMediaPlate({
   const url = httpsImageUrl(image?.url);
   const showImage = url !== null && failedUrl !== url;
   const style = categoryStyle(category);
-  const credit = showImage ? image?.credit?.trim() : null;
-  const sourceUrl = showImage ? image?.sourceUrl?.trim() : null;
-  const sourceName = showImage ? image?.sourceName?.trim() : null;
   const isHero = variant === 'hero';
+  const credit = showImage && showCaption
+    ? (image?.credit?.trim() || (isHero ? image?.sourceName?.trim() : null) || null)
+    : null;
+  const sourceUrl = showImage && showCaption ? image?.sourceUrl?.trim() : null;
+  const sourceName = showImage && showCaption ? image?.sourceName?.trim() : null;
+  const linkLabel = imageLinkHostname(sourceUrl) || sourceName;
 
   const frameClass = isHero
     ? 'relative aspect-[16/9] max-h-[420px] w-full overflow-hidden rounded-xl border border-divider bg-skeleton'
@@ -46,7 +55,7 @@ export function StoryMediaPlate({
         // eslint-disable-next-line @next/next/no-img-element -- publisher-hosted image on an approved host; next/image is not configured for them
         <img
           src={url}
-          alt=""
+          alt={isHero ? alt : ''}
           loading={priority ? 'eager' : 'lazy'}
           decoding="async"
           onError={() => setFailedUrl(url)}
@@ -67,7 +76,7 @@ export function StoryMediaPlate({
     </div>
   );
 
-  const hasCaption = Boolean(credit || sourceUrl);
+  const hasCaption = showCaption && Boolean(credit || sourceUrl);
   const caption = hasCaption && (
     <div
       className={`flex flex-wrap items-center gap-x-2 gap-y-0.5 font-sans text-[11px] leading-snug text-muted ${
@@ -85,10 +94,9 @@ export function StoryMediaPlate({
           href={sourceUrl}
           target="_blank"
           rel="noopener noreferrer"
-          aria-label={`Original article${sourceName ? ` at ${sourceName}` : ''}`}
           className="inline-flex min-h-[44px] items-center py-2 font-medium text-accent hover:underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
-          Original{sourceName ? `: ${sourceName}` : ' article'} ↗
+          {linkLabel ? `Original: ${linkLabel}` : 'Original article'} <span aria-hidden="true">↗</span>
         </a>
       )}
     </div>

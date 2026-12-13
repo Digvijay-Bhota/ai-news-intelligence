@@ -20,6 +20,46 @@ export function httpsImageUrl(url: string | null | undefined): string | null {
   }
 }
 
+/** Plain http(s) article link helper; rejects unsafe schemes such as javascript:. */
+export function httpArticleUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const protocol = new URL(url).protocol;
+    return protocol === 'https:' || protocol === 'http:' ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Extracts the hostname of a valid http(s) URL for "Original: <hostname>" attribution. */
+export function imageLinkHostname(url: string | null | undefined): string | null {
+  const safeUrl = httpArticleUrl(url);
+  if (!safeUrl) return null;
+  try {
+    return new URL(safeUrl).hostname || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolves the optional lead image carried on /events list items (or returns
+ * null when absent, null, or non-https so callers show the category tile).
+ */
+export function eventSummaryImage(
+  event: { image_url?: string | null; image_credit?: string | null; image_link?: string | null } | null | undefined,
+): ResolvedStoryImage | null {
+  if (!event) return null;
+  const url = httpsImageUrl(event.image_url);
+  if (!url) return null;
+  return {
+    url,
+    credit: event.image_credit?.trim() || null,
+    sourceUrl: httpArticleUrl(event.image_link),
+    sourceName: null,
+  };
+}
+
 /**
  * Picks the first article whose image_url passes httpsImageUrl along with its
  * credit and original article link. Returns null when none qualify.
@@ -31,7 +71,7 @@ export function firstArticleImage(articles: readonly Article[] = []): ResolvedSt
       return {
         url,
         credit: article.image_credit?.trim() || null,
-        sourceUrl: article.url || null,
+        sourceUrl: httpArticleUrl(article.url),
         sourceName: article.source?.trim() || null,
       };
     }

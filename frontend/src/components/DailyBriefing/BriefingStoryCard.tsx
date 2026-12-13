@@ -188,6 +188,7 @@ export function BriefingStoryCard({ story, lead = false, position }: { story: Br
       category={story.category}
       headingLevel={lead ? 'h2' : 'h3'}
       lead={lead}
+      showMediaCaption={lead}
       eyebrow={<StoryMetaRow story={story} lead={lead} position={position} />}
       original={
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-sans text-xs text-slate">

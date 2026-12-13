@@ -5,10 +5,14 @@ import { render, screen } from '@testing-library/react';
 import { plural } from '../src/lib/utils';
 import {
   claimPerspectiveBadge,
+  eventSummaryImage,
   firstArticleImage,
+  imageLinkHostname,
   resolveClaimSource,
   SINGLE_SOURCE_LABEL,
 } from '../src/lib/storyMedia';
+import { toBriefingStory } from '../src/lib/dailyBriefing';
+import { detail, summary } from './fixtures/dailyBriefing';
 import { EventCard } from '../src/components/EventCard';
 import { FollowsProvider } from '../src/lib/followsContext';
 import type { Article, EventSummary } from '../src/types';
@@ -67,6 +71,43 @@ describe('storyMedia helpers', () => {
     expect(claimPerspectiveBadge('consensus', 1)).toEqual({ label: SINGLE_SOURCE_LABEL, type: 'default' });
     expect(claimPerspectiveBadge('consensus', 2)).toEqual({ label: 'Consensus', type: 'positive' });
     expect(claimPerspectiveBadge('disputed', 2)).toEqual({ label: 'Disputed', type: 'breaking' });
+  });
+
+  it('extracts /events item lead images cleanly across present, null, missing, and unsafe inputs', () => {
+    expect(
+      eventSummaryImage({
+        image_url: 'https://platform.theverge.com/a.jpg',
+        image_credit: '  Staff  ',
+        image_link: 'https://www.theverge.com/2026/12/a',
+      }),
+    ).toEqual({
+      url: 'https://platform.theverge.com/a.jpg',
+      credit: 'Staff',
+      sourceUrl: 'https://www.theverge.com/2026/12/a',
+      sourceName: null,
+    });
+    expect(eventSummaryImage({ image_url: null, image_credit: null, image_link: null })).toBeNull();
+    expect(eventSummaryImage({})).toBeNull();
+    expect(eventSummaryImage({ image_url: 'http://bad.example/a.jpg' })).toBeNull();
+    expect(imageLinkHostname('https://www.theverge.com/2026/12/a')).toBe('www.theverge.com');
+    expect(imageLinkHostname('javascript:alert(1)')).toBeNull();
+  });
+
+  it('prefers /events list lead image in toBriefingStory and falls back to detail articles when omitted', () => {
+    const d = detail('e1').data;
+    d.articles[0].image_url = 'https://the-decoder.com/from-article.jpg';
+    const listItem = summary('e1', {
+      image_url: 'https://platform.theverge.com/from-list.jpg',
+      image_credit: 'List Credit',
+      image_link: 'https://www.theverge.com/list',
+    });
+    expect(toBriefingStory(d, listItem).image).toEqual({
+      url: 'https://platform.theverge.com/from-list.jpg',
+      credit: 'List Credit',
+      sourceUrl: 'https://www.theverge.com/list',
+      sourceName: null,
+    });
+    expect(toBriefingStory(d, summary('e1')).image?.url).toBe('https://the-decoder.com/from-article.jpg');
   });
 });
 
