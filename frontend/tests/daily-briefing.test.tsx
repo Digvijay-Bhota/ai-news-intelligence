@@ -150,15 +150,37 @@ describe('BriefingStoryCard', () => {
     expect(screen.getByRole('heading', { name: story.title })).toBeInTheDocument();
     const img = container.querySelector(`img[src="${imageUrl}"]`);
     expect(img).toBeInTheDocument();
+    expect(img).toHaveAttribute('loading', 'eager');
+    expect(img).toHaveAttribute('decoding', 'async');
     expect(screen.getByTestId('story-card-credit')).toHaveTextContent('Image: Verge Photo Desk');
-    const originalLink = screen.getByRole('link', { name: 'Original article at The Verge' });
+    const originalLink = screen.getByRole('link', { name: /Original: www\.theverge\.com/ });
     expect(originalLink).toHaveAttribute('href', 'https://www.theverge.com/story');
+    expect(originalLink).toHaveAttribute('target', '_blank');
+    expect(originalLink).toHaveAttribute('rel', 'noopener noreferrer');
     expect(originalLink.className).toContain('min-h-[44px]');
 
     fireEvent.error(img!);
     expect(container.querySelector('img')).toBeNull();
     expect(screen.queryByTestId('story-card-credit')).not.toBeInTheDocument();
     expect(screen.getByTestId('story-card-placeholder')).toBeInTheDocument();
+  });
+
+  it('loads compact non-lead BriefingStoryCard lazily with image only (no credit caption)', () => {
+    const imageUrl = 'https://platform.theverge.com/uploads/2026/10/photo.jpg';
+    const d = recentDetail('e2');
+    d.data.articles[0] = {
+      ...d.data.articles[0],
+      source: 'The Verge',
+      url: 'https://www.theverge.com/story',
+      image_url: imageUrl,
+      image_credit: 'Verge Photo Desk',
+    };
+    const { container } = render(<BriefingStoryCard story={toBriefingStory(d.data)} position={2} />);
+    const img = container.querySelector(`img[src="${imageUrl}"]`);
+    expect(img).toHaveAttribute('loading', 'lazy');
+    expect(img).toHaveAttribute('decoding', 'async');
+    expect(screen.queryByTestId('story-card-credit')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Original:/)).not.toBeInTheDocument();
   });
 
   it('uses >= 44px touch target classes on citation and full story links', () => {

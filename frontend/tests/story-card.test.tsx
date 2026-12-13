@@ -168,4 +168,74 @@ describe('EventCard', () => {
     expect(screen.queryByTestId('story-card-placeholder')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Event headline' })).toHaveAttribute('href', '/events/abc123');
   });
+
+  it('shows only the lazy-loaded image on non-lead event cards and falls back to tile on error', () => {
+    const { container } = render(
+      <FollowsProvider>
+        <EventCard
+          event={{
+            ...event,
+            category: 'science',
+            image_url: IMAGE_URL,
+            image_credit: 'Verge Photo Desk',
+            image_link: 'https://www.theverge.com/story',
+          }}
+        />
+      </FollowsProvider>,
+    );
+    const img = container.querySelector('img');
+    expect(img).toHaveAttribute('src', IMAGE_URL);
+    expect(img).toHaveAttribute('loading', 'lazy');
+    expect(img).toHaveAttribute('decoding', 'async');
+    expect(img).toHaveAttribute('alt', '');
+    expect(screen.queryByTestId('story-card-credit')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Original:/)).not.toBeInTheDocument();
+
+    fireEvent.error(img!);
+    expect(container.querySelector('img')).toBeNull();
+    expect(screen.getByTestId('story-card-placeholder')).toHaveAttribute('data-category', 'science');
+  });
+
+  it('loads the lead EventCard image eagerly with credit and hostname Original link', () => {
+    const { container } = render(
+      <FollowsProvider>
+        <EventCard
+          lead
+          event={{
+            ...event,
+            image_url: IMAGE_URL,
+            image_credit: 'Verge Photo Desk',
+            image_link: 'https://www.theverge.com/story',
+          }}
+        />
+      </FollowsProvider>,
+    );
+    const img = container.querySelector('img');
+    expect(img).toHaveAttribute('src', IMAGE_URL);
+    expect(img).toHaveAttribute('loading', 'eager');
+    expect(img).toHaveAttribute('decoding', 'async');
+    expect(screen.getByTestId('story-card-credit')).toHaveTextContent('Image: Verge Photo Desk');
+    const origLink = screen.getByRole('link', { name: /Original: www\.theverge\.com/ });
+    expect(origLink).toHaveAttribute('href', 'https://www.theverge.com/story');
+    expect(origLink).toHaveAttribute('target', '_blank');
+    expect(origLink).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(origLink.className).toContain('min-h-[44px]');
+  });
+
+  it('uses category tile for non-https, null, or missing image fields on EventCard', () => {
+    for (const extra of [
+      { image_url: null, image_credit: null, image_link: null },
+      { image_url: 'http://platform.theverge.com/insecure.jpg', image_credit: 'x', image_link: 'https://www.theverge.com/a' },
+      {},
+    ]) {
+      const { container, unmount } = render(
+        <FollowsProvider>
+          <EventCard event={{ ...event, ...extra }} />
+        </FollowsProvider>,
+      );
+      expect(container.querySelector('img')).toBeNull();
+      expect(screen.getByTestId('story-card-placeholder')).toBeInTheDocument();
+      unmount();
+    }
+  });
 });

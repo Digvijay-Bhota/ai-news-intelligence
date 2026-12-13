@@ -29,6 +29,8 @@ export interface StoryCardProps {
   children?: React.ReactNode;
   headingLevel?: 'h2' | 'h3';
   lead?: boolean;
+  /** Show media caption (credit / original link); defaults true, false for compact event cards. */
+  showMediaCaption?: boolean;
   onTitleClick?: () => void;
 }
 
@@ -50,6 +52,7 @@ export function StoryCard({
   children,
   headingLevel = 'h2',
   lead = false,
+  showMediaCaption = true,
   onTitleClick,
 }: StoryCardProps) {
   const Heading = headingLevel;
@@ -60,7 +63,14 @@ export function StoryCard({
         lead ? 'lg:flex-row' : ''
       }`}
     >
-      <StoryMediaPlate href={href} image={image} category={category} lead={lead} />
+      <StoryMediaPlate
+        href={href}
+        image={image}
+        category={category}
+        lead={lead}
+        priority={lead}
+        showCaption={showMediaCaption}
+      />
 
       <div className="flex min-w-0 flex-1 flex-col gap-3 p-5 sm:p-6">
         {eyebrow && <div className="font-sans text-xs font-medium text-slate">{eyebrow}</div>}

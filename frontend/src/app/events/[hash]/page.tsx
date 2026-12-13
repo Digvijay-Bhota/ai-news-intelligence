@@ -167,7 +167,7 @@ export default async function EventPage({ params }: { params: Promise<{ hash: st
           )
         )}
 
-        <StoryMediaPlate variant="hero" priority image={heroImage} category={event.category} />
+        <StoryMediaPlate variant="hero" priority image={heroImage} category={event.category} alt={event.title} />
 
         <Metadata className="mt-6 border-y border-divider py-4">
           <span className="font-bold">{plural(coverage.total_articles, 'article')}</span>

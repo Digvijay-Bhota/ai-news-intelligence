@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import type { EventSummary, PersonalizedFeedItem, SinceLastSeenInfo } from '../types';
 import { formatRelativeTime, plural } from '../lib/utils';
+import { eventSummaryImage } from '../lib/storyMedia';
 import { FollowButton } from './FollowButton';
 import { Kicker, Metadata } from './Foundations';
 import { SourceChip } from './Editorial/SourceChip';
@@ -122,19 +123,20 @@ export function EventCard({
     );
   }
 
-  // Standard and lead: the shared story card. Events carry no image of their own,
-  // so they show the category-tinted placeholder (default "tech" until the API sends category).
+  // Standard and lead: reuse the shared card with /events lead image (fallback to category tile).
   const eventCategory = typeof event.category === 'string' ? event.category : null;
   return (
     <StoryCard
       href={`/events/${event.hash}`}
       title={event.title}
       summary={event.description}
+      image={eventSummaryImage(event)}
       category={eventCategory}
       source={hasSource ? sourceLabel : null}
       publishedAt={event.last_published_at}
       headingLevel={lead ? 'h2' : 'h3'}
       lead={lead}
+      showMediaCaption={lead}
       onTitleClick={handleOpen}
       eyebrow={<Kicker type={kicker.type} className="mb-0">{kicker.text}</Kicker>}
       original={

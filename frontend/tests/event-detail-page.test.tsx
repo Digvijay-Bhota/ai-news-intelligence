@@ -113,10 +113,31 @@ describe('Event detail page — stored brief', () => {
       },
     ];
     const { container, unmount } = await renderPage(withImage);
-    expect(container.querySelector('img[src="https://platform.theverge.com/uploads/ibm.jpg"]')).toBeInTheDocument();
+    const heroImg = container.querySelector('img[src="https://platform.theverge.com/uploads/ibm.jpg"]');
+    expect(heroImg).toBeInTheDocument();
+    expect(heroImg).toHaveAttribute('alt', withImage.data.event.title);
+    expect(heroImg).toHaveAttribute('loading', 'eager');
+    expect(heroImg).toHaveAttribute('decoding', 'async');
     expect(screen.getByTestId('event-hero-credit')).toHaveTextContent('Image: Verge Staff');
-    expect(screen.getByRole('link', { name: 'Original article at The Verge' })).toHaveAttribute('href', 'https://www.theverge.com/ibm-story');
+    expect(screen.getByRole('link', { name: /Original: www\.theverge\.com/ })).toHaveAttribute('href', 'https://www.theverge.com/ibm-story');
     unmount();
+
+    const nullCredit = detail('e1', {}, { category: 'science' });
+    nullCredit.data.articles = [
+      {
+        ...nullCredit.data.articles[0],
+        source: 'The Next Web',
+        url: 'https://thenextweb.com/news/story',
+        image_url: 'https://media.thenextweb.com/photo.jpg',
+        image_credit: null,
+      },
+    ];
+    const { container: cNull, unmount: uNull } = await renderPage(nullCredit);
+    const heroImg2 = cNull.querySelector('img[src="https://media.thenextweb.com/photo.jpg"]');
+    expect(heroImg2).toHaveAttribute('alt', nullCredit.data.event.title);
+    expect(screen.getByTestId('event-hero-credit')).toHaveTextContent('Image: The Next Web');
+    expect(screen.getByRole('link', { name: /Original: thenextweb\.com/ })).toHaveAttribute('href', 'https://thenextweb.com/news/story');
+    uNull();
 
     const withoutImage = detail('e2', {}, { category: 'security' });
     await renderPage(withoutImage);

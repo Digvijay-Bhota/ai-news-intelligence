@@ -8,7 +8,7 @@
 
 import { fetchActiveEvents, fetchEvent } from './api';
 import type { EventBriefAttempt, EventDetailResponse, EventSummary } from '../types';
-import { firstArticleImage, type ResolvedStoryImage } from './storyMedia';
+import { eventSummaryImage, firstArticleImage, type ResolvedStoryImage } from './storyMedia';
 
 export const MAX_STORIES = 5;
 export const MIN_FULL_BRIEFING = 3;
@@ -146,7 +146,7 @@ export function selectStories(details: EventDetail[], nowSeconds: number): Event
 }
 
 /** Maps stored event data to the briefing view model. Absent or empty fields become null/[]. */
-export function toBriefingStory(detail: EventDetail): BriefingStory {
+export function toBriefingStory(detail: EventDetail, listSummary?: EventSummary): BriefingStory {
   const { event, coverage, brief, brief_metadata, latest_attempt, narrative_delta, intelligence, articles } = detail;
   const deltaSummary = text(narrative_delta?.summary);
   const keyDevelopment = (brief?.key_developments ?? []).map(text).find(Boolean) ?? null;
@@ -169,7 +169,7 @@ export function toBriefingStory(detail: EventDetail): BriefingStory {
       .map(e => ({ name: e.name.trim(), type: text(e.type) ?? '' })),
     topics: (intelligence?.unique_topics ?? []).map(text).filter((t): t is string => !!t).slice(0, 2),
     category: text((event as { category?: unknown }).category),
-    image: firstArticleImage(articles ?? []),
+    image: eventSummaryImage(listSummary) ?? firstArticleImage(articles ?? []),
     lastActivityAt: event.last_published_at ?? null,
     isDeveloping: event.freshness === 'developing',
     isCritical: event.severity === 'critical',
@@ -225,5 +225,9 @@ export async function loadDailyBriefing(options: LoadOptions = {}): Promise<Dail
     throw new Error('Story details could not be loaded.');
   }
 
-  return { stories: selectStories(details, nowSeconds).map(toBriefingStory), failedDetails };
+  const candidateByHash = new Map(candidates.map(c => [c.hash, c]));
+  return {
+    stories: selectStories(details, nowSeconds).map(d => toBriefingStory(d, candidateByHash.get(d.event.hash))),
+    failedDetails,
+  };
 }
