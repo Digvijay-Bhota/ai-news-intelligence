@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   EVENTS_PRECOMPUTE_INTERNAL_CAP,
-  EVENTS_PRECOMPUTE_TTL_SECONDS,
+  EVENTS_CACHE_TTL_SECONDS,
   PRECOMPUTED_SHAPES,
   eventsShapeKey,
   precomputeEventsCache,
@@ -90,7 +90,7 @@ function dbWithRows(rows: ActiveEventStatRow[]) {
 }
 
 describe('precomputeEventsCache', () => {
-  it('uses 1 D1 statement and one 90-minute KV put per shape', async () => {
+  it('uses 1 D1 statement and one 24-hour KV put per shape', async () => {
     const { db, sqls } = dbWithRows(ROWS);
     const cache = createMockKVNamespace();
     const put = vi.spyOn(cache, 'put');
@@ -98,11 +98,12 @@ describe('precomputeEventsCache', () => {
     expect(res).toEqual({ shapes: 18, written: 18, failed: 0, skipped: null });
     expect(sqls).toHaveLength(1);
     expect(put).toHaveBeenCalledTimes(18);
-    for (const call of put.mock.calls) expect(call[2]).toEqual({ expirationTtl: EVENTS_PRECOMPUTE_TTL_SECONDS });
-    expect(EVENTS_PRECOMPUTE_TTL_SECONDS).toBe(5400);
+    for (const call of put.mock.calls) expect(call[2]).toEqual({ expirationTtl: EVENTS_CACHE_TTL_SECONDS });
+    expect(EVENTS_CACHE_TTL_SECONDS).toBe(86400);
     const stored = JSON.parse((await cache.get('active_events:severity=critical')) as string);
     expect(stored.items.map((i: { id: number }) => i.id)).toEqual([8, 2, 4]);
-    expect(Object.keys(stored).sort()).toEqual(['items', 'summary']);
+    expect(Object.keys(stored).sort()).toEqual(['generated_at', 'items', 'summary']);
+    expect(stored.generated_at).toBe(NOW);
   });
 
   it('skips without touching D1 or KV when it would pass the internal cap', async () => {

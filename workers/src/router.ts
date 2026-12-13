@@ -25,7 +25,7 @@ import type {
   ChangeSummary, NarrativeDelta, NarrativeDeltaMetadata, ClaimComparison, ClaimComparisonMetadata,
   FollowTargetType
 } from './types';
-import { ApiError, NotFoundError, BadRequestError, ForbiddenError, RateLimitError, PayloadTooLargeError } from './utils/errors';
+import { NotFoundError, BadRequestError, ForbiddenError, RateLimitError, PayloadTooLargeError } from './utils/errors';
 import { authenticate, authenticateInternal, requireScopes, requireAuthenticatedUser, AuthContext } from './middleware/auth';
 import { applyPublicRateLimit, applyInternalRateLimit, applyClientRateLimit, rateLimitHeaders } from './middleware/rate-limit';
 import { applyCors, handleCorsPreflight } from './middleware/cors';
@@ -34,10 +34,12 @@ import { parseBody } from './middleware/body-limit';
 import { createDbClient } from './db/client';
 import { withCache, withCacheBestEffort, generateCacheKey, getCache } from './utils/cache';
 import {
-  EVENTS_FALLBACK_TTL_SECONDS,
+  EVENTS_CACHE_TTL_SECONDS,
   eventsShapeKey,
+  filterEventsPayload,
   isDefaultShape,
   isPrecomputedShape,
+  type EventsPayload,
   type EventsShape,
 } from './utils/events-cache';
 import { sanitizeArticleImageFields } from './utils/article-image';
@@ -169,47 +171,46 @@ async function handleGetEvents(request: Request, env: Env): Promise<Response> {
   });
 
   // Public requests are served from KV only (the hourly pipeline run precomputes
-  // each supported shape, utils/events-cache.ts); the payload is the same for
-  // every visitor. Other shapes are rejected without touching D1 or KV.
+  // 18 shapes, utils/events-cache.ts); the payload is the same for every visitor.
+  // A stored value is served however old it is. Any other valid shape is derived
+  // in memory from the default shape's value, so no request path reads D1 except
+  // the default shape's fallback on a KV miss.
   const shape: EventsShape = {
     freshness: (freshness as EventsShape['freshness']) ?? undefined,
     severity: severity ?? undefined,
     sort: (sort as EventsShape['sort']) ?? undefined,
   };
-  if (min_articles > 0 || !isPrecomputedShape(shape)) {
-    throw new BadRequestError('Unsupported events filter combination');
+  const isDefault = min_articles === 0 && isDefaultShape(shape);
+
+  if (!isDefault && min_articles === 0 && isPrecomputedShape(shape)) {
+    const cached = await getCache<EventsPayload>(eventsShapeKey(shape), env);
+    if (cached !== null) return success(cached);
   }
 
-  const key = eventsShapeKey(shape);
+  const base = await getDefaultEventsPayload(env);
+  return success(isDefault ? base : filterEventsPayload(base, shape, min_articles));
+}
 
-  if (isDefaultShape(shape)) {
-    // The only D1 fallback: a KV miss (or KV failure) on the default shape.
-    const now = Math.floor(Date.now() / 1000);
-    const result = await withCacheBestEffort(
-      key,
-      async () => {
-        const dbResult = await createDbClient(env).getActiveEvents(now, {});
-        return {
-          items: dbResult.items.map(e => ({
-            ...e,
-            category: eventCategory(e.title),
-            freshness: getEventFreshness(e.last_published_at, e.article_count, now)
-          })),
-          summary: dbResult.summary
-        };
-      },
-      env,
-      EVENTS_FALLBACK_TTL_SECONDS
-    );
-    return success(result);
-  }
-
-  const cached = await getCache<unknown>(key, env);
-  if (cached === null) {
-    // Not precomputed yet (before the first run after a deploy, or expired): no D1 read.
-    throw new ApiError(503, 'Events view is being prepared, retry shortly', 'SERVICE_UNAVAILABLE');
-  }
-  return success(cached);
+/** The default shape's value: KV, else (the only D1 read) the SQL fallback, written back to KV. */
+async function getDefaultEventsPayload(env: Env): Promise<EventsPayload> {
+  const now = Math.floor(Date.now() / 1000);
+  return withCacheBestEffort<EventsPayload>(
+    eventsShapeKey({}),
+    async () => {
+      const dbResult = await createDbClient(env).getActiveEvents(now, {});
+      return {
+        items: dbResult.items.map(e => ({
+          ...e,
+          category: eventCategory(e.title),
+          freshness: getEventFreshness(e.last_published_at, e.article_count, now)
+        })) as EventsPayload['items'],
+        summary: dbResult.summary,
+        generated_at: now,
+      };
+    },
+    env,
+    EVENTS_CACHE_TTL_SECONDS
+  );
 }
 
 async function handleGetEvent(_request: Request, env: Env, hash: string): Promise<Response> {

@@ -45,13 +45,14 @@ it('GET /api/v1/events returns active events', async () => {
       expect(res.status).toBe(400);
     });
 
-    it('GET /api/v1/events rejects valid filters that are not precomputed with a JSON 400', async () => {
+    it('GET /api/v1/events answers valid filters that are not precomputed with 200 (filtered in memory)', async () => {
       const env = makeEnv();
       const req = await signedRequest('http://localhost/api/v1/events?freshness=active&severity=critical&min_articles=10&sort=recent', 'GET');
       const res = await route(req, env);
-      expect(res.status).toBe(400);
+      expect(res.status).toBe(200);
       const json = await res.json() as any;
-      expect(json.success).toBe(false);
+      expect(json.success).toBe(true);
+      expect(json.data.items).toBeInstanceOf(Array);
     });
 
 
@@ -113,17 +114,14 @@ it('GET /api/v1/events returns active events', async () => {
       expect(((await res.json()) as any).data).toEqual(payload);
     });
 
-    it('GET /api/v1/events reads KV only for supported shapes; unsupported ones never touch KV', async () => {
+    it('GET /api/v1/events reads only the default key for shapes that are not precomputed', async () => {
       const env = makeEnv();
       const spy = vitest.spyOn(env.CACHE, 'get');
 
       await route(await signedRequest('http://localhost/api/v1/events?min_articles=10', 'GET'), env);
       await route(await signedRequest('http://localhost/api/v1/events?min_articles=20', 'GET'), env);
-      expect(spy).not.toHaveBeenCalled();
-
       await route(await signedRequest('http://localhost/api/v1/events', 'GET'), env);
-      expect(spy).toHaveBeenCalledTimes(1);
-      expect(spy.mock.calls[0][0]).toBe('active_events:');
+      expect(spy.mock.calls.map((c) => c[0])).toEqual(['active_events:', 'active_events:', 'active_events:']);
       spy.mockRestore();
     });
     it('GET /api/v1/events/:hash returns event detail with freshness and intelligence', async () => {

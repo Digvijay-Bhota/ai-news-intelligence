@@ -32,22 +32,27 @@ export interface EventsShape {
 export interface EventsPayload {
   items: (ActiveEventStatRow & { category: ReturnType<typeof eventCategory>; freshness: Freshness })[];
   summary: { total: number; developing: number; active: number; stale: number };
+  /** Unix seconds when this value was computed. Older values are still served (see EVENTS_CACHE_TTL_SECONDS). */
+  generated_at: number;
 }
 
 /** The list is capped at 50 items (same as the SQL LIMIT). */
 export const EVENTS_LIST_LIMIT = 50;
-/** Precomputed values live 90 min: one hourly run plus slack for a late or skipped run. */
-export const EVENTS_PRECOMPUTE_TTL_SECONDS = 5400;
-/** D1-fallback write-through for the default shape after a KV miss: at most 48 KV writes a day. */
-export const EVENTS_FALLBACK_TTL_SECONDS = 1800;
+/**
+ * KV lifetime of every events value, precomputed or written by the default
+ * shape's D1 fallback: 24 h. A stale value is served, never dropped (the
+ * response carries generated_at); the hourly run refreshes it.
+ */
+export const EVENTS_CACHE_TTL_SECONDS = 86400;
 /** A run may use at most this many internal subrequests (D1 statements + KV operations) after the precompute. */
 export const EVENTS_PRECOMPUTE_INTERNAL_CAP = 555;
 
 /**
  * The shapes the events page can request and that are precomputed (18):
  * the default, each single filter or non-default sort, and each freshness with
- * each non-default sort. KV writes: 18 a run, 432 a day; with the fallback's at
- * most 48 a day that stays under 500.
+ * each non-default sort. KV writes: 18 a run, 432 a day (the default shape's D1
+ * fallback writes only when its key is missing). Any other valid shape is
+ * derived in memory from the default value (filterEventsPayload).
  */
 export const PRECOMPUTED_SHAPES: readonly EventsShape[] = (() => {
   const shapes: EventsShape[] = [{}];
@@ -143,7 +148,25 @@ export function selectEvents(rows: ActiveEventStatRow[], nowSeconds: number, sha
       freshness: getEventFreshness(e.last_published_at, e.article_count, nowSeconds),
     })),
     summary,
+    generated_at: nowSeconds,
   };
+}
+
+/**
+ * Any valid shape that is not precomputed (or not in KV yet): the default
+ * shape's items filtered and ordered in memory, with the default summary. No D1.
+ * Limited to the default value's items (its top 50 by priority).
+ */
+export function filterEventsPayload(base: EventsPayload, shape: EventsShape, minArticles: number): EventsPayload {
+  let items = base.items.filter(
+    (i) =>
+      (!shape.severity || i.severity === shape.severity) &&
+      (!shape.freshness || i.freshness === shape.freshness) &&
+      i.article_count >= minArticles
+  );
+  const sort = shape.sort ?? 'priority';
+  if (sort !== 'priority') items = [...items].sort(compare(sort, 0));
+  return { items, summary: base.summary, generated_at: base.generated_at };
 }
 
 export interface EventsPrecomputeResult {
@@ -173,7 +196,7 @@ export async function precomputeEventsCache(
   const rows = await createDbClient(env).getActiveEventStats();
   const results = await Promise.allSettled(
     PRECOMPUTED_SHAPES.map((shape) =>
-      setCache(eventsShapeKey(shape), selectEvents(rows, nowSeconds, shape), env, EVENTS_PRECOMPUTE_TTL_SECONDS)
+      setCache(eventsShapeKey(shape), selectEvents(rows, nowSeconds, shape), env, EVENTS_CACHE_TTL_SECONDS)
     )
   );
   const written = results.filter((r) => r.status === 'fulfilled').length;

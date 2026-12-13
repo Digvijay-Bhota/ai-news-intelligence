@@ -43,7 +43,7 @@ async function get(path: string, env: ReturnType<typeof createMockEnv>) {
 describe('GET /api/v1/events KV cache', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('serves the default shape from KV after one D1 batch, writing KV once with a 1800s TTL', async () => {
+  it('serves the default shape from KV after one D1 batch, writing KV once with a 24 h TTL', async () => {
     const { db, state } = makeDb();
     const cache = createMockKVNamespace();
     const putSpy = vi.spyOn(cache, 'put');
@@ -55,7 +55,7 @@ describe('GET /api/v1/events KV cache', () => {
     expect(await second.json()).toEqual(await first.json());
     expect(state.eventQueries).toBe(1);
     expect(putSpy).toHaveBeenCalledTimes(1);
-    expect(putSpy.mock.calls[0][2]).toEqual({ expirationTtl: 1800 });
+    expect(putSpy.mock.calls[0][2]).toEqual({ expirationTtl: 86400 });
   });
 
   it('cached payload holds only the shared list and summary, nothing per visitor', async () => {
@@ -67,7 +67,7 @@ describe('GET /api/v1/events KV cache', () => {
     const key = putSpy.mock.calls[0][0] as string;
     const stored = JSON.parse(putSpy.mock.calls[0][1] as string);
     expect(key).toBe('active_events:');
-    expect(Object.keys(stored).sort()).toEqual(['items', 'summary']);
+    expect(Object.keys(stored).sort()).toEqual(['generated_at', 'items', 'summary']);
     expect(JSON.stringify(stored)).not.toMatch(/203\.0\.113\.9|user|nonce|signature|cookie/i);
   });
 
@@ -99,26 +99,88 @@ describe('GET /api/v1/events KV cache', () => {
     expect(sqls.filter((q) => /FROM events|active_events/i.test(q))).toEqual([]);
   });
 
-  it('returns 503 without a D1 read for a precomputed non-default shape that is not in KV', async () => {
+  /** A default-shape payload with five events (hash, severity, freshness, article_count, last_published_at). */
+  function seedDefault(cache: KVNamespace, generatedAt = Math.floor(Date.now() / 1000)) {
+    const mk = (id: number, severity: string, freshness: string, article_count: number, last: number | null) => ({
+      id, hash: `e${id}`, title: `Event ${id}`, description: null, severity, started_at: 1, article_count,
+      source_count: 1, first_published_at: last, last_published_at: last, category: null, freshness,
+    });
+    const payload = {
+      items: [
+        mk(1, 'high', 'developing', 4, 5000),
+        mk(2, 'high', 'active', 2, 9000),
+        mk(3, 'critical', 'active', 6, 1000),
+        mk(4, 'medium', 'developing', 1, 7000),
+        mk(5, 'high', 'stale', 3, null),
+      ],
+      summary: { total: 99, developing: 2, active: 2, stale: 1 },
+      generated_at: generatedAt,
+    };
+    return cache.put('active_events:', JSON.stringify(payload)).then(() => payload);
+  }
+  const hashes = async (res: Response) => ((await res.json()) as any).data.items.map((i: any) => i.hash);
+
+  it('cold start: every valid shape answers 200 with one default D1 batch, then zero D1', async () => {
     const { db, state } = makeDb();
-    const env = createMockEnv({ DB: db, CACHE: createMockKVNamespace() });
-    const res = await get('/api/v1/events?severity=critical', env);
-    expect(res.status).toBe(503);
-    expect(state.eventQueries).toBe(0);
+    const cache = createMockKVNamespace();
+    const putSpy = vi.spyOn(cache, 'put');
+    const env = createMockEnv({ DB: db, CACHE: cache });
+    const queries = ['', '?severity=info', '?freshness=active&sort=recent', '?min_articles=2', '?freshness=active&severity=info', '?severity=info&sort=coverage'];
+    for (const q of queries) expect((await get(`/api/v1/events${q}`, env)).status).toBe(200);
+    expect(state.eventQueries).toBe(1);
+    expect(putSpy).toHaveBeenCalledTimes(1);
+    expect(putSpy.mock.calls[0][0]).toBe('active_events:');
   });
 
-  it('rejects shapes that are not precomputed with 400, no D1 and no KV access', async () => {
+  it('serves a stale entry however old it is, without D1 or a rewrite', async () => {
+    const { db, state } = makeDb();
+    const cache = createMockKVNamespace();
+    const old = Math.floor(Date.now() / 1000) - 23 * 3600;
+    const payload = await seedDefault(cache, old);
+    await cache.put(eventsShapeKey({ severity: 'high' }), JSON.stringify({ ...payload, items: [payload.items[0]], generated_at: old }));
+    const putSpy = vi.spyOn(cache, 'put');
+    const env = createMockEnv({ DB: db, CACHE: cache });
+    const def = (await (await get('/api/v1/events', env)).json()) as any;
+    expect(def.data.generated_at).toBe(old);
+    expect(def.data.items).toHaveLength(5);
+    expect(await hashes(await get('/api/v1/events?severity=high', env))).toEqual(['e1']);
+    expect(state.eventQueries).toBe(0);
+    expect(putSpy).not.toHaveBeenCalled();
+  });
+
+  it('filters in memory over the default items for shapes that are not precomputed, with the default summary and no D1', async () => {
+    const { db, state } = makeDb();
+    const cache = createMockKVNamespace();
+    const payload = await seedDefault(cache);
+    const putSpy = vi.spyOn(cache, 'put');
+    const env = createMockEnv({ DB: db, CACHE: cache });
+
+    const minRes = await get('/api/v1/events?min_articles=3', env);
+    expect(minRes.status).toBe(200);
+    expect(await hashes(minRes)).toEqual(['e1', 'e3', 'e5']);
+    expect(((await (await get('/api/v1/events?min_articles=3', env)).json()) as any).data.summary).toEqual(payload.summary);
+
+    expect(await hashes(await get('/api/v1/events?freshness=active&severity=high', env))).toEqual(['e2']);
+    expect(await hashes(await get('/api/v1/events?severity=high&sort=recent', env))).toEqual(['e2', 'e1', 'e5']);
+    expect(await hashes(await get('/api/v1/events?severity=high&sort=coverage', env))).toEqual(['e1', 'e5', 'e2']);
+    expect(await hashes(await get('/api/v1/events?severity=high&freshness=developing&min_articles=5', env))).toEqual([]);
+    // A precomputed shape missing from KV is filtered the same way.
+    expect(await hashes(await get('/api/v1/events?freshness=developing', env))).toEqual(['e1', 'e4']);
+    expect(await hashes(await get('/api/v1/events?sort=coverage', env))).toEqual(['e3', 'e1', 'e5', 'e2', 'e4']);
+    expect(state.eventQueries).toBe(0);
+    expect(putSpy).not.toHaveBeenCalled();
+  });
+
+  it('still rejects invalid values with 400, before any D1 or KV access', async () => {
     const { db, state } = makeDb();
     const cache = createMockKVNamespace();
     const getSpy = vi.spyOn(cache, 'get');
-    const putSpy = vi.spyOn(cache, 'put');
     const env = createMockEnv({ DB: db, CACHE: cache });
-    for (const q of ['?min_articles=2', '?severity=high&freshness=active', '?severity=low&sort=recent', '?freshness=active&min_articles=3']) {
+    for (const q of ['?freshness=bogus', '?severity=bogus', '?sort=bogus', '?min_articles=abc', '?min_articles=-1', '?min_articles=1.5']) {
       expect((await get(`/api/v1/events${q}`, env)).status).toBe(400);
     }
     expect(state.eventQueries).toBe(0);
     expect(getSpy).not.toHaveBeenCalled();
-    expect(putSpy).not.toHaveBeenCalled();
   });
 
   it('treats min_articles=0 as the default shape', async () => {
