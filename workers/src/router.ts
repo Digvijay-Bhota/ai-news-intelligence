@@ -25,14 +25,21 @@ import type {
   ChangeSummary, NarrativeDelta, NarrativeDeltaMetadata, ClaimComparison, ClaimComparisonMetadata,
   FollowTargetType
 } from './types';
-import { NotFoundError, BadRequestError, ForbiddenError, RateLimitError, PayloadTooLargeError } from './utils/errors';
+import { ApiError, NotFoundError, BadRequestError, ForbiddenError, RateLimitError, PayloadTooLargeError } from './utils/errors';
 import { authenticate, authenticateInternal, requireScopes, requireAuthenticatedUser, AuthContext } from './middleware/auth';
 import { applyPublicRateLimit, applyInternalRateLimit, applyClientRateLimit, rateLimitHeaders } from './middleware/rate-limit';
 import { applyCors, handleCorsPreflight } from './middleware/cors';
 import { withSecurityHeaders } from './utils/security-headers';
 import { parseBody } from './middleware/body-limit';
 import { createDbClient } from './db/client';
-import { withCache, withCacheBestEffort, generateCacheKey } from './utils/cache';
+import { withCache, withCacheBestEffort, generateCacheKey, getCache } from './utils/cache';
+import {
+  EVENTS_FALLBACK_TTL_SECONDS,
+  eventsShapeKey,
+  isDefaultShape,
+  isPrecomputedShape,
+  type EventsShape,
+} from './utils/events-cache';
 import { sanitizeArticleImageFields } from './utils/article-image';
 import { decodeArticleTextFields, stripHtml } from './utils/html-entities';
 import { requireString, optionalString, optionalNumber, parseBoundedIntParam } from './middleware/validate';
@@ -140,9 +147,6 @@ async function handleGetArticleDetail(_request: Request, env: Env, id: number): 
 }
 
 
-/** Default events list + summary: 10 minutes, at most 144 KV writes a day. */
-const EVENTS_LIST_CACHE_TTL_SECONDS = 600;
-
 async function handleGetEvents(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const freshness = url.searchParams.get('freshness');
@@ -164,41 +168,48 @@ async function handleGetEvents(request: Request, env: Env): Promise<Response> {
     min: 0,
   });
 
-  const now = Math.floor(Date.now() / 1000);
-
-  const load = async () => {
-    const dbResult = await createDbClient(env).getActiveEvents(now, {
-      freshness: freshness ?? undefined,
-      severity: severity ?? undefined,
-      min_articles,
-      sort: sort ?? undefined
-    });
-    return {
-      items: dbResult.items.map(e => ({
-        ...e,
-        category: eventCategory(e.title),
-        freshness: getEventFreshness(e.last_published_at, e.article_count, now)
-      })),
-      summary: dbResult.summary
-    };
+  // Public requests are served from KV only (the hourly pipeline run precomputes
+  // each supported shape, utils/events-cache.ts); the payload is the same for
+  // every visitor. Other shapes are rejected without touching D1 or KV.
+  const shape: EventsShape = {
+    freshness: (freshness as EventsShape['freshness']) ?? undefined,
+    severity: severity ?? undefined,
+    sort: (sort as EventsShape['sort']) ?? undefined,
   };
-
-  // Only the default shape (no filters; sort=priority is the default sort) is
-  // KV-cached: one shared key keeps KV writes to at most one per TTL. Other
-  // shapes always query D1. The payload is the same for every visitor.
-  const isDefaultShape = !freshness && !severity && min_articles === 0 && (!sort || sort === 'priority');
-  if (!isDefaultShape) {
-    return success(await load());
+  if (min_articles > 0 || !isPrecomputedShape(shape)) {
+    throw new BadRequestError('Unsupported events filter combination');
   }
 
-  const result = await withCacheBestEffort(
-    generateCacheKey('active_events', {}),
-    load,
-    env,
-    EVENTS_LIST_CACHE_TTL_SECONDS
-  );
+  const key = eventsShapeKey(shape);
 
-  return success(result);
+  if (isDefaultShape(shape)) {
+    // The only D1 fallback: a KV miss (or KV failure) on the default shape.
+    const now = Math.floor(Date.now() / 1000);
+    const result = await withCacheBestEffort(
+      key,
+      async () => {
+        const dbResult = await createDbClient(env).getActiveEvents(now, {});
+        return {
+          items: dbResult.items.map(e => ({
+            ...e,
+            category: eventCategory(e.title),
+            freshness: getEventFreshness(e.last_published_at, e.article_count, now)
+          })),
+          summary: dbResult.summary
+        };
+      },
+      env,
+      EVENTS_FALLBACK_TTL_SECONDS
+    );
+    return success(result);
+  }
+
+  const cached = await getCache<unknown>(key, env);
+  if (cached === null) {
+    // Not precomputed yet (before the first run after a deploy, or expired): no D1 read.
+    throw new ApiError(503, 'Events view is being prepared, retry shortly', 'SERVICE_UNAVAILABLE');
+  }
+  return success(cached);
 }
 
 async function handleGetEvent(_request: Request, env: Env, hash: string): Promise<Response> {

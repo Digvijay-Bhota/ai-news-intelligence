@@ -1,0 +1,135 @@
+import { describe, it, expect, vi } from 'vitest';
+import {
+  EVENTS_PRECOMPUTE_INTERNAL_CAP,
+  EVENTS_PRECOMPUTE_TTL_SECONDS,
+  PRECOMPUTED_SHAPES,
+  eventsShapeKey,
+  precomputeEventsCache,
+  selectEvents,
+} from '../src/utils/events-cache';
+import type { ActiveEventStatRow } from '../src/db/client';
+import { createMockEnv, createMockKVNamespace } from './setup';
+
+const NOW = 1_800_000_000;
+const H = 3600;
+
+function row(id: number, o: Partial<ActiveEventStatRow> = {}): ActiveEventStatRow {
+  return {
+    id, hash: `h${id}`, title: `Event ${id}`, description: null, severity: 'medium', started_at: 1,
+    article_count: 1, source_count: 1, first_published_at: NOW - 100 * H, last_published_at: NOW - 100 * H, ...o,
+  };
+}
+
+// developing: <24h and >1 article; stale: >=48h; active: the rest (and NULL last_published_at).
+const ROWS: ActiveEventStatRow[] = [
+  row(1, { last_published_at: NOW - 2 * H, article_count: 3, source_count: 2, severity: 'high' }),   // developing
+  row(2, { last_published_at: NOW - 2 * H, article_count: 1, source_count: 1, severity: 'critical' }), // active (1 article)
+  row(3, { last_published_at: NOW - 30 * H, article_count: 5, source_count: 3, severity: 'info' }),   // active
+  row(4, { last_published_at: NOW - 48 * H, article_count: 9, source_count: 4, severity: 'critical' }), // stale (boundary)
+  row(5, { last_published_at: NOW - 60 * H, article_count: 2, source_count: 2, severity: 'low' }),    // stale
+  row(6, { last_published_at: null, article_count: 0, source_count: 0, severity: 'warning' }),        // active (NULL)
+  row(7, { last_published_at: NOW - 2 * H, article_count: 3, source_count: 2, severity: 'high' }),    // developing, ties with 1
+  row(8, { last_published_at: NOW - 3 * H, article_count: 3, source_count: 1, severity: 'critical' }), // developing, single-source
+];
+const ids = (shape = {}) => selectEvents(ROWS, NOW, shape).items.map((i) => i.id);
+
+describe('selectEvents (mirrors DbClient.getActiveEvents)', () => {
+  it('summary counts all active events, whatever the filter', () => {
+    const expected = { total: 8, developing: 3, active: 3, stale: 2 };
+    expect(selectEvents(ROWS, NOW, {}).summary).toEqual(expected);
+    expect(selectEvents(ROWS, NOW, { freshness: 'stale', severity: 'low' }).summary).toEqual(expected);
+  });
+
+  it('default priority: developing, then multi-source, then severity, coverage, recency, id desc; stale last', () => {
+    // developing: 7,1 (2 sources, high, same count/time → id desc), then 8 (1 source); active: 3 (2+ sources), then 2 (critical) before 6 (warning); stale: 4, 5
+    expect(ids()).toEqual([7, 1, 8, 3, 2, 6, 4, 5]);
+  });
+
+  it('sort=recent puts NULL last; sort=coverage orders by article count', () => {
+    expect(ids({ sort: 'recent' })).toEqual([7, 1, 2, 8, 3, 4, 5, 6]);
+    expect(ids({ sort: 'coverage' })).toEqual([4, 3, 7, 1, 8, 5, 2, 6]);
+  });
+
+  it('freshness and severity filters', () => {
+    expect(ids({ freshness: 'developing' })).toEqual([7, 1, 8]);
+    expect(ids({ freshness: 'stale' })).toEqual([4, 5]);
+    expect(ids({ freshness: 'active' })).toEqual([3, 2, 6]);
+    expect(ids({ severity: 'critical' })).toEqual([8, 2, 4]);
+    expect(ids({ freshness: 'stale', sort: 'recent' })).toEqual([4, 5]);
+  });
+
+  it('caps the list at 50, adds category and freshness to each item', () => {
+    const many = Array.from({ length: 80 }, (_, i) => row(i + 1, { last_published_at: NOW - i * H }));
+    const out = selectEvents(many, NOW, {});
+    expect(out.items).toHaveLength(50);
+    expect(out.summary.total).toBe(80);
+    expect(out.items[0]).toHaveProperty('category');
+    expect(selectEvents(ROWS, NOW, {}).items.find((i) => i.id === 4)?.freshness).toBe('stale');
+  });
+});
+
+describe('PRECOMPUTED_SHAPES', () => {
+  it('are 18 distinct shapes with distinct keys, default first with the legacy key', () => {
+    expect(PRECOMPUTED_SHAPES).toHaveLength(18);
+    expect(new Set(PRECOMPUTED_SHAPES.map(eventsShapeKey)).size).toBe(18);
+    expect(eventsShapeKey(PRECOMPUTED_SHAPES[0])).toBe('active_events:');
+    expect(eventsShapeKey({ sort: 'priority' })).toBe('active_events:');
+    expect(24 * PRECOMPUTED_SHAPES.length).toBeLessThan(500);
+  });
+});
+
+function dbWithRows(rows: ActiveEventStatRow[]) {
+  const sqls: string[] = [];
+  const db = {
+    prepare(sql: string) {
+      sqls.push(sql);
+      return { all: async () => ({ results: rows }) };
+    },
+  } as unknown as D1Database;
+  return { db, sqls };
+}
+
+describe('precomputeEventsCache', () => {
+  it('uses 1 D1 statement and one 90-minute KV put per shape', async () => {
+    const { db, sqls } = dbWithRows(ROWS);
+    const cache = createMockKVNamespace();
+    const put = vi.spyOn(cache, 'put');
+    const res = await precomputeEventsCache(createMockEnv({ DB: db, CACHE: cache }), NOW, 100);
+    expect(res).toEqual({ shapes: 18, written: 18, failed: 0, skipped: null });
+    expect(sqls).toHaveLength(1);
+    expect(put).toHaveBeenCalledTimes(18);
+    for (const call of put.mock.calls) expect(call[2]).toEqual({ expirationTtl: EVENTS_PRECOMPUTE_TTL_SECONDS });
+    expect(EVENTS_PRECOMPUTE_TTL_SECONDS).toBe(5400);
+    const stored = JSON.parse((await cache.get('active_events:severity=critical')) as string);
+    expect(stored.items.map((i: { id: number }) => i.id)).toEqual([8, 2, 4]);
+    expect(Object.keys(stored).sort()).toEqual(['items', 'summary']);
+  });
+
+  it('skips without touching D1 or KV when it would pass the internal cap', async () => {
+    const { db, sqls } = dbWithRows(ROWS);
+    const cache = createMockKVNamespace();
+    const put = vi.spyOn(cache, 'put');
+    const env = createMockEnv({ DB: db, CACHE: cache });
+    expect((await precomputeEventsCache(env, NOW, EVENTS_PRECOMPUTE_INTERNAL_CAP - 18)).skipped).toBe('budget');
+    expect(sqls).toHaveLength(0);
+    expect(put).not.toHaveBeenCalled();
+    // Exactly at the cap still runs.
+    expect((await precomputeEventsCache(env, NOW, EVENTS_PRECOMPUTE_INTERNAL_CAP - 19)).skipped).toBeNull();
+  });
+
+  it('counts failed puts and still writes the rest', async () => {
+    const { db } = dbWithRows(ROWS);
+    const cache = createMockKVNamespace();
+    const real = cache.put.bind(cache) as (k: string, v: string, o?: unknown) => Promise<void>;
+    let n = 0;
+    vi.spyOn(cache, 'put').mockImplementation(((k: string, v: string, o?: unknown) =>
+      ++n % 2 === 0 ? Promise.reject(new Error('KV put limit exceeded')) : real(k, v, o)) as never);
+    const res = await precomputeEventsCache(createMockEnv({ DB: db, CACHE: cache }), NOW, 0);
+    expect(res).toMatchObject({ written: 9, failed: 9 });
+  });
+
+  it('throws on a D1 error (the orchestrator catches it)', async () => {
+    const db = { prepare: () => ({ all: async () => { throw new Error('D1 limit'); } }) } as unknown as D1Database;
+    await expect(precomputeEventsCache(createMockEnv({ DB: db }), NOW, 0)).rejects.toThrow('D1 limit');
+  });
+});
