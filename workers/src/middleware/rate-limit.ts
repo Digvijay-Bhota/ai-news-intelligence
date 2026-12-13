@@ -3,7 +3,7 @@
  */
 
 import type { Env } from '../types';
-import { checkPublicRateLimit, checkInternalRateLimit, checkClientRateLimit } from '../utils/rate-limiter';
+import { checkPublicRateLimit, checkPublicReadRateLimit, checkInternalRateLimit, checkClientRateLimit } from '../utils/rate-limiter';
 
 export interface RateLimitInfo {
   limit: number;
@@ -17,6 +17,19 @@ export async function applyPublicRateLimit(
   env: Env
 ): Promise<RateLimitInfo> {
   const result = await checkPublicRateLimit(request, endpoint, env);
+  return { limit: result.limit, remaining: result.remaining, resetAt: result.resetAt };
+}
+
+/**
+ * Public limit for read-only cacheable GET routes. In-memory, per isolate, no D1/KV.
+ * Writes must use applyPublicRateLimit / applyClientRateLimit (D1-backed).
+ */
+export function applyPublicReadRateLimit(
+  request: Request,
+  endpoint: string,
+  env: Env
+): RateLimitInfo {
+  const result = checkPublicReadRateLimit(request, endpoint, env);
   return { limit: result.limit, remaining: result.remaining, resetAt: result.resetAt };
 }
 

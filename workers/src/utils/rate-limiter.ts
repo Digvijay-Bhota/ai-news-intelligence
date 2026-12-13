@@ -7,6 +7,7 @@
 
 import type { Env } from '../types';
 import { RateLimitError } from './errors';
+import { publicReadLimiter } from './memory-rate-limiter';
 
 const DEFAULT_PUBLIC_WINDOW = 60;
 const DEFAULT_PUBLIC_MAX = 100;
@@ -43,6 +44,32 @@ export async function checkPublicRateLimit(
   );
 
   return checkRateLimit(identifier, endpoint, windowSeconds, maxRequests, env);
+}
+
+/**
+ * Public rate limit for read-only cacheable GET routes: same client key (IP +
+ * endpoint) and same configured window/maximum as checkPublicRateLimit, but
+ * counted in isolate memory. No D1 and no KV operations. Limits are per isolate
+ * (see memory-rate-limiter.ts). Never use this for routes that write.
+ */
+export function checkPublicReadRateLimit(
+  request: Request,
+  endpoint: string,
+  env: Env
+): { allowed: boolean; remaining: number; resetAt: number; limit: number } {
+  const windowSeconds = positiveInt(env.PUBLIC_RATE_LIMIT_WINDOW_SECONDS, DEFAULT_PUBLIC_WINDOW);
+  const maxRequests = positiveInt(env.PUBLIC_RATE_LIMIT_MAX_REQUESTS, DEFAULT_PUBLIC_MAX);
+
+  const result = publicReadLimiter.check(`${getClientIp(request)}|${endpoint}`, windowSeconds, maxRequests);
+  if (!result.allowed) {
+    throw new RateLimitError(`Rate limit exceeded. Retry after ${result.retryAfter}s.`, result.retryAfter);
+  }
+  return { allowed: true, remaining: result.remaining, resetAt: result.resetAt, limit: result.limit };
+}
+
+function positiveInt(value: string | undefined, fallback: number): number {
+  const n = parseInt(value || String(fallback), 10);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
 /**

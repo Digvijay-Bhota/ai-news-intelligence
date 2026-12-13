@@ -25,9 +25,9 @@ import type {
   ChangeSummary, NarrativeDelta, NarrativeDeltaMetadata, ClaimComparison, ClaimComparisonMetadata,
   FollowTargetType
 } from './types';
-import { NotFoundError, BadRequestError, ForbiddenError, RateLimitError, PayloadTooLargeError } from './utils/errors';
+import { NotFoundError, BadRequestError, ForbiddenError, PayloadTooLargeError } from './utils/errors';
 import { authenticate, authenticateInternal, requireScopes, requireAuthenticatedUser, AuthContext } from './middleware/auth';
-import { applyPublicRateLimit, applyInternalRateLimit, applyClientRateLimit, rateLimitHeaders } from './middleware/rate-limit';
+import { applyPublicRateLimit, applyPublicReadRateLimit, applyInternalRateLimit, applyClientRateLimit, rateLimitHeaders } from './middleware/rate-limit';
 import { applyCors, handleCorsPreflight } from './middleware/cors';
 import { withSecurityHeaders } from './utils/security-headers';
 import { parseBody } from './middleware/body-limit';
@@ -1252,35 +1252,30 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
 
     // Health (no auth)
     if (path === '/api/v1/health' && request.method === 'GET') {
-      // The health check must answer even when D1 cannot be used, so a failing
-      // rate-limit write is skipped here; an exceeded limit still returns 429.
-      let rateHeaders: Record<string, string> = {};
-      try {
-        rateHeaders = rateLimitHeaders(await applyPublicRateLimit(request, '/api/v1/health', env));
-      } catch (err) {
-        if (err instanceof RateLimitError) throw err;
-      }
+      // In-memory limiter: no D1/KV, so the health check still answers when D1 is down.
+      // An exceeded limit still returns 429.
+      const rateHeaders = rateLimitHeaders(applyPublicReadRateLimit(request, '/api/v1/health', env));
       response = await handleHealth(request, env, rateHeaders);
       return applyCors(request, response, env);
     }
 
     const articleMatch = path.match(/^\/api\/v1\/articles\/(\d+)$/);
     if (articleMatch && request.method === 'GET') {
-      const rateInfo = await applyPublicRateLimit(request, '/api/v1/articles/:id', env);
+      const rateInfo = applyPublicReadRateLimit(request, '/api/v1/articles/:id', env);
       response = await handleGetArticleDetail(request, env, parseInt(articleMatch[1], 10));
       return applyCors(request, response, env, rateLimitHeaders(rateInfo));
     }
 
 
     if (path === '/api/v1/events' && request.method === 'GET') {
-      const rateInfo = await applyPublicRateLimit(request, '/api/v1/events', env);
+      const rateInfo = applyPublicReadRateLimit(request, '/api/v1/events', env);
       response = await handleGetEvents(request, env);
       return applyCors(request, response, env, rateLimitHeaders(rateInfo));
     }
 
     const eventMatch = path.match(/^\/api\/v1\/events\/([a-zA-Z0-9_-]+)$/);
     if (eventMatch && request.method === 'GET') {
-      const rateInfo = await applyPublicRateLimit(request, '/api/v1/events/:hash', env);
+      const rateInfo = applyPublicReadRateLimit(request, '/api/v1/events/:hash', env);
       response = await handleGetEvent(request, env, eventMatch[1]);
       return applyCors(request, response, env, rateLimitHeaders(rateInfo));
     }
@@ -1316,19 +1311,19 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
 
     if (path === '/api/v1/feed' && request.method === 'GET') {
       await authenticate(request, env, false);
-      const rateInfo = await applyPublicRateLimit(request, '/api/v1/feed', env);
+      const rateInfo = applyPublicReadRateLimit(request, '/api/v1/feed', env);
       response = await handleFeed(request, env);
       return applyCors(request, response, env, rateLimitHeaders(rateInfo));
     }
 
     if (path === '/api/v1/topics' && request.method === 'GET') {
-      const rateInfo = await applyPublicRateLimit(request, '/api/v1/topics', env);
+      const rateInfo = applyPublicReadRateLimit(request, '/api/v1/topics', env);
       response = await handleGetTopics(request, env);
       return applyCors(request, response, env, rateLimitHeaders(rateInfo));
     }
 
     if (path === '/api/v1/sources' && request.method === 'GET') {
-      const rateInfo = await applyPublicRateLimit(request, '/api/v1/sources', env);
+      const rateInfo = applyPublicReadRateLimit(request, '/api/v1/sources', env);
       response = await handleGetSources(request, env);
       return applyCors(request, response, env, rateLimitHeaders(rateInfo));
     }
