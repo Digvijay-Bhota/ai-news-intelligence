@@ -157,3 +157,44 @@ export async function getRateLimitStatus(
     resetAt,
   };
 }
+
+const RATE_LIMIT_RETENTION_FLOOR_SECONDS = 24 * 3600;
+/** Window used by the suggestion box (router.ts SUGGESTION_RATE_WINDOW_SECONDS). */
+const LONGEST_FIXED_WINDOW_SECONDS = 3600;
+export const RATE_LIMIT_PRUNE_BATCH = 2000;
+
+function windowSetting(value: string | undefined, fallback: number): number {
+  const n = parseInt(value || String(fallback), 10);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+/**
+ * Delete rate_limit_logs rows older than max(longest rate-limit window, 24h),
+ * at most RATE_LIMIT_PRUNE_BATCH rows per call. Returns the number deleted.
+ *
+ * Safe for rate limiting: every decision reads only the row for the current
+ * window (window_start = floor(now / window) * window, no older than one
+ * window ago), so rows older than the retention are never consulted.
+ *
+ * One statement. The subquery takes the oldest RATE_LIMIT_PRUNE_BATCH rows by
+ * id (ids grow with time), which bounds the rows scanned regardless of table
+ * size; expired rows among them are deleted. Callers swallow errors.
+ */
+export async function pruneRateLimitLogs(db: D1Database, env: Env, nowSeconds: number): Promise<number> {
+  const retention = Math.max(
+    RATE_LIMIT_RETENTION_FLOOR_SECONDS,
+    LONGEST_FIXED_WINDOW_SECONDS,
+    windowSetting(env.PUBLIC_RATE_LIMIT_WINDOW_SECONDS, DEFAULT_PUBLIC_WINDOW),
+    windowSetting(env.INTERNAL_RATE_LIMIT_WINDOW_SECONDS, DEFAULT_INTERNAL_WINDOW)
+  );
+  const cutoff = nowSeconds - retention;
+  const result = await db
+    .prepare(
+      `DELETE FROM rate_limit_logs
+       WHERE window_start < ?1
+         AND id <= (SELECT MAX(id) FROM (SELECT id FROM rate_limit_logs ORDER BY id LIMIT ?2))`
+    )
+    .bind(cutoff, RATE_LIMIT_PRUNE_BATCH)
+    .run();
+  return result.meta?.changes ?? 0;
+}

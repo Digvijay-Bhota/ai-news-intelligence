@@ -32,7 +32,7 @@ import { applyCors, handleCorsPreflight } from './middleware/cors';
 import { withSecurityHeaders } from './utils/security-headers';
 import { parseBody } from './middleware/body-limit';
 import { createDbClient } from './db/client';
-import { withCache, generateCacheKey } from './utils/cache';
+import { withCache, withCacheBestEffort, generateCacheKey } from './utils/cache';
 import { sanitizeArticleImageFields } from './utils/article-image';
 import { decodeArticleTextFields, stripHtml } from './utils/html-entities';
 import { requireString, optionalString, optionalNumber, parseBoundedIntParam } from './middleware/validate';
@@ -140,6 +140,9 @@ async function handleGetArticleDetail(_request: Request, env: Env, id: number): 
 }
 
 
+/** Default events list + summary: 10 minutes, at most 144 KV writes a day. */
+const EVENTS_LIST_CACHE_TTL_SECONDS = 600;
+
 async function handleGetEvents(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const freshness = url.searchParams.get('freshness');
@@ -161,34 +164,38 @@ async function handleGetEvents(request: Request, env: Env): Promise<Response> {
     min: 0,
   });
 
-  const cacheKey = generateCacheKey('active_events', {
-    freshness: freshness ?? undefined,
-    severity: severity ?? undefined,
-    min_articles: min_articles || undefined, // use undefined if 0 to keep clean URL
-    sort: sort ?? undefined
-  });
   const now = Math.floor(Date.now() / 1000);
 
-  const result = await withCache(
-    cacheKey,
-    async () => {
-      const dbResult = await createDbClient(env).getActiveEvents(now, {
-        freshness: freshness ?? undefined,
-        severity: severity ?? undefined,
-        min_articles,
-        sort: sort ?? undefined
-      });
-      return {
-        items: dbResult.items.map(e => ({
-          ...e,
-          category: eventCategory(e.title),
-          freshness: getEventFreshness(e.last_published_at, e.article_count, now)
-        })),
-        summary: dbResult.summary
-      };
-    },
+  const load = async () => {
+    const dbResult = await createDbClient(env).getActiveEvents(now, {
+      freshness: freshness ?? undefined,
+      severity: severity ?? undefined,
+      min_articles,
+      sort: sort ?? undefined
+    });
+    return {
+      items: dbResult.items.map(e => ({
+        ...e,
+        category: eventCategory(e.title),
+        freshness: getEventFreshness(e.last_published_at, e.article_count, now)
+      })),
+      summary: dbResult.summary
+    };
+  };
+
+  // Only the default shape (no filters; sort=priority is the default sort) is
+  // KV-cached: one shared key keeps KV writes to at most one per TTL. Other
+  // shapes always query D1. The payload is the same for every visitor.
+  const isDefaultShape = !freshness && !severity && min_articles === 0 && (!sort || sort === 'priority');
+  if (!isDefaultShape) {
+    return success(await load());
+  }
+
+  const result = await withCacheBestEffort(
+    generateCacheKey('active_events', {}),
+    load,
     env,
-    300
+    EVENTS_LIST_CACHE_TTL_SECONDS
   );
 
   return success(result);
