@@ -13,7 +13,7 @@ const inter = Inter({ subsets: ['latin'], variable: '--font-sans', display: 'swa
 const lora = Lora({ subsets: ['latin'], variable: '--font-serif', display: 'swap' });
 
 const footerLink =
-  'hover:text-ink hover:underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent';
+  'inline-flex min-h-[44px] items-center py-2 hover:text-ink hover:underline underline-offset-2 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent';
 
 export const metadata = {
   metadataBase: new URL(SITE_URL),
@@ -49,7 +49,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
               &copy; {new Date().getFullYear()} Intelligence Platform
             </div>
             <nav aria-label="Site information">
-              <ul className="flex flex-wrap justify-center gap-x-5 gap-y-2 font-sans text-xs">
+              <ul className="flex flex-wrap justify-center gap-x-5 gap-y-0 font-sans text-xs">
                 <li><Link href="/about" className={footerLink}>About</Link></li>
                 <li><Link href="/sources" className={footerLink}>Sources</Link></li>
                 <li><Link href="/privacy" className={footerLink}>Privacy</Link></li>

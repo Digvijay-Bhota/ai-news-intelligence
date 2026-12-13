@@ -137,20 +137,37 @@ describe('DailyBriefing states', () => {
 });
 
 describe('BriefingStoryCard', () => {
-  // Article images stay hidden until image-use rights are established, even
-  // when the event's articles carry validated image_url/image_credit fields.
-  it('does not render article image metadata', () => {
+  it('renders the first valid https article image, credit, and original article link, falling back to placeholder on error', () => {
     const imageUrl = 'https://platform.theverge.com/uploads/2026/10/photo.jpg';
     const d = recentDetail('e1');
-    d.data.articles = d.data.articles.map(a => ({ ...a, image_url: imageUrl, image_credit: 'Verge Photo Desk' }));
+    d.data.articles = [
+      { ...d.data.articles[0], image_url: 'http://insecure.example/a.jpg', image_credit: 'Ignored' },
+      { ...d.data.articles[1], source: 'The Verge', url: 'https://www.theverge.com/story', image_url: imageUrl, image_credit: 'Verge Photo Desk' },
+    ];
     const story = toBriefingStory(d.data);
     const { container } = render(<BriefingStoryCard story={story} position={1} lead />);
 
     expect(screen.getByRole('heading', { name: story.title })).toBeInTheDocument();
-    expect(container.querySelector(`img[src="${imageUrl}"]`)).toBeNull();
-    expect(container.innerHTML).not.toContain(imageUrl);
-    expect(screen.queryByText('Verge Photo Desk')).not.toBeInTheDocument();
+    const img = container.querySelector(`img[src="${imageUrl}"]`);
+    expect(img).toBeInTheDocument();
+    expect(screen.getByTestId('story-card-credit')).toHaveTextContent('Image: Verge Photo Desk');
+    const originalLink = screen.getByRole('link', { name: 'Original article at The Verge' });
+    expect(originalLink).toHaveAttribute('href', 'https://www.theverge.com/story');
+    expect(originalLink.className).toContain('min-h-[44px]');
+
+    fireEvent.error(img!);
+    expect(container.querySelector('img')).toBeNull();
+    expect(screen.queryByTestId('story-card-credit')).not.toBeInTheDocument();
     expect(screen.getByTestId('story-card-placeholder')).toBeInTheDocument();
+  });
+
+  it('uses >= 44px touch target classes on citation and full story links', () => {
+    const d = recentDetail('e1');
+    render(<BriefingStoryCard story={toBriefingStory(d.data)} position={1} lead />);
+    const citationLink = screen.getByRole('link', { name: /1 citation for:/ });
+    const fullStoryLink = screen.getByRole('link', { name: /Read the full story:/ });
+    expect(citationLink.className).toContain('min-h-[44px]');
+    expect(fullStoryLink.className).toContain('min-h-[44px]');
   });
 
   it('omits sections whose data is missing', () => {

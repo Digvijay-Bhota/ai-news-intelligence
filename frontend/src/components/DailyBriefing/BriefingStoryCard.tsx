@@ -4,13 +4,9 @@ import React from 'react';
 import Link from 'next/link';
 import type { BriefingStory } from '../../lib/dailyBriefing';
 import { formatBriefTimestampUtc, getBriefUpdateNotice } from '../../lib/briefStatus';
-import { formatRelativeTime } from '../../lib/utils';
+import { formatRelativeTime, plural } from '../../lib/utils';
 import { ShareButton } from '../ShareButton';
 import { StoryCard } from '../StoryCard';
-
-function plural(n: number, one: string, many = `${one}s`) {
-  return `${n} ${n === 1 ? one : many}`;
-}
 
 type FieldVariant = 'accent' | 'default' | 'muted';
 
@@ -188,6 +184,7 @@ export function BriefingStoryCard({ story, lead = false, position }: { story: Br
       href={href}
       title={story.title}
       summary={story.summary}
+      image={story.image}
       category={story.category}
       headingLevel={lead ? 'h2' : 'h3'}
       lead={lead}
@@ -197,7 +194,7 @@ export function BriefingStoryCard({ story, lead = false, position }: { story: Br
           <Link
             href={`${href}#source-material`}
             aria-label={`${plural(story.sourceCount, 'source')} and ${plural(story.articleCount, 'article')} for: ${story.title}`}
-            className="rounded font-semibold hover:text-ink hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            className="inline-flex min-h-[44px] items-center py-2 rounded font-semibold hover:text-ink hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             {plural(story.sourceCount, 'source')} · {plural(story.articleCount, 'article')}
           </Link>
@@ -207,7 +204,7 @@ export function BriefingStoryCard({ story, lead = false, position }: { story: Br
               <Link
                 href={`${href}#evidence-sources`}
                 aria-label={`${plural(story.citationCount, 'citation')} for: ${story.title}`}
-                className="rounded font-semibold hover:text-ink hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className="inline-flex min-h-[44px] items-center py-2 rounded font-semibold hover:text-ink hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 {plural(story.citationCount, 'citation')}
               </Link>
@@ -221,7 +218,7 @@ export function BriefingStoryCard({ story, lead = false, position }: { story: Br
           <Link
             href={href}
             aria-label={`Read the full story: ${story.title}`}
-            className="inline-flex shrink-0 items-center gap-1 rounded font-bold uppercase tracking-widest text-accent hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1 py-2 rounded font-bold uppercase tracking-widest text-accent hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             Full story <span aria-hidden="true">→</span>
           </Link>

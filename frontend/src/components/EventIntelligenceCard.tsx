@@ -3,7 +3,8 @@
 import React from 'react';
 import Link from 'next/link';
 import type { ClaimAgreementSummary, EventIntelligenceItem } from '../lib/eventIntelligence';
-import { formatRelativeTime } from '../lib/utils';
+import { SINGLE_SOURCE_LABEL } from '../lib/storyMedia';
+import { formatRelativeTime, plural } from '../lib/utils';
 
 function statusBadgeConfig(freshness: EventIntelligenceItem['freshness']): {
   label: string;
@@ -45,14 +46,14 @@ function agreementBadgeConfig(agreement: ClaimAgreementSummary): {
   }
   if (agreement.state === 'differ') {
     return {
-      label: `Sources differ (${agreement.disputedCount} ${agreement.disputedCount === 1 ? 'claim' : 'claims'})`,
+      label: `Sources differ (${plural(agreement.disputedCount, 'claim')})`,
       classes: 'bg-breaking-soft text-breaking border-breaking-border',
       symbol: '!',
     };
   }
   if (agreement.state === 'agree') {
     return {
-      label: `Sources agree (${agreement.consensusCount} ${agreement.consensusCount === 1 ? 'claim' : 'claims'})`,
+      label: `Sources agree (${plural(agreement.consensusCount, 'claim')})`,
       classes: 'bg-positive-soft text-positive border-positive-border',
       symbol: '✓',
     };
@@ -76,11 +77,11 @@ function agreementBadgeConfig(agreement: ClaimAgreementSummary): {
 
 function sourceLabel(count: number | null): string {
   if (count === null) return 'Source count unavailable';
-  return `${count} ${count === 1 ? 'source' : 'sources'}`;
+  return plural(count, 'source');
 }
 
 function articleLabel(count: number): string {
-  return `${count} ${count === 1 ? 'article' : 'articles'}`;
+  return plural(count, 'article');
 }
 
 export function EventIntelligenceCard({
@@ -144,7 +145,7 @@ export function EventIntelligenceCard({
               <span aria-hidden="true">◇</span>
               {item.coverageTier === 'unknown'
                 ? 'Source count unavailable'
-                : `Single-source · ${sourceLabel(item.sourceCount)} (uncorroborated)`}
+                : `${SINGLE_SOURCE_LABEL} · ${sourceLabel(item.sourceCount)} (uncorroborated)`}
             </span>
           )}
         </div>
@@ -153,7 +154,7 @@ export function EventIntelligenceCard({
           <Link
             href={`${eventHref}#source-material`}
             aria-label={`Original articles for: ${item.title}`}
-            className="rounded hover:text-ink hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            className="inline-flex min-h-[44px] items-center py-2 rounded hover:text-ink hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             {articleLabel(item.articleCount)}
           </Link>

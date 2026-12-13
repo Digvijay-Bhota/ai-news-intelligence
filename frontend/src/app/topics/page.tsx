@@ -89,7 +89,7 @@ export default function TopicsPage() {
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search topics (e.g., SpaceX, AI)..."
-                className="w-full px-3.5 py-2 text-sm rounded-lg border border-border bg-surface text-ink placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent"
+                className="w-full px-3.5 py-2 text-base sm:text-sm rounded-lg border border-border bg-surface text-ink placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent"
               />
               {search && (
                 <button
@@ -172,7 +172,7 @@ export default function TopicsPage() {
                     >
                       {topic.name}
                     </Link>
-                    <FollowButton targetType="topic" targetId={topic.slug} compact />
+                    <FollowButton targetType="topic" targetId={topic.slug} targetName={topic.name} compact />
                   </div>
                 ))}
               </div>

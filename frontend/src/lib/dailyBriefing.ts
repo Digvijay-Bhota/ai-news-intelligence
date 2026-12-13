@@ -8,6 +8,7 @@
 
 import { fetchActiveEvents, fetchEvent } from './api';
 import type { EventBriefAttempt, EventDetailResponse, EventSummary } from '../types';
+import { firstArticleImage, type ResolvedStoryImage } from './storyMedia';
 
 export const MAX_STORIES = 5;
 export const MIN_FULL_BRIEFING = 3;
@@ -29,6 +30,7 @@ export interface BriefingStory {
   entities: { name: string; type: string }[];
   topics: string[];
   category: string | null;
+  image: ResolvedStoryImage | null;
   lastActivityAt: number | null;
   isDeveloping: boolean;
   isCritical: boolean;
@@ -167,6 +169,7 @@ export function toBriefingStory(detail: EventDetail): BriefingStory {
       .map(e => ({ name: e.name.trim(), type: text(e.type) ?? '' })),
     topics: (intelligence?.unique_topics ?? []).map(text).filter((t): t is string => !!t).slice(0, 2),
     category: text((event as { category?: unknown }).category),
+    image: firstArticleImage(articles ?? []),
     lastActivityAt: event.last_published_at ?? null,
     isDeveloping: event.freshness === 'developing',
     isCritical: event.severity === 'critical',
