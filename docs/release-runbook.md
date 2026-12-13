@@ -1111,4 +1111,100 @@ Backend first, checked, then frontend. No `--env`. Rollback targets: backend
   run before the deploy.
 - No D1 Time Travel restore or rollback was required.
 
+### 2026-12-13 — release of `21c864ceb533fc0284d16dee577b242774a3d6bc` (release 11)
+
+Released PRs #75 (event `category` on the events API; suggestion box endpoint
+`POST /api/v1/suggestions`, migration 0018) and #76 (calm redesign part 2: one `Events` nav entry,
+category chips, capped Daily Briefing, copy-link, detail cleanup). #74 and #73 were docs only.
+Backend, frontend and one migration. Workers CI and Frontend CI passed on the exact commit (push
+to `main`; build guard: 180 files). Deployed manually with Wrangler 3.114.17 from a clean, locked
+worktree pinned to the exact commit, with `npm ci` in `workers/` and `frontend/`. No full local
+suites were run; the CI runs on the commit stood in for them. Times are UTC.
+
+**Source and pre-release state** (read-only):
+
+- Commit `21c864ceb533fc0284d16dee577b242774a3d6bc`. PRs merged to `main` since release 10
+  (`44c5b7c`), in order:
+
+  | PR | Merge commit | Change |
+  |---|---|---|
+  | #73 | `9004e92f7f4fc11f75b3e2388af76971648de879` | Docs only: record of release 10 |
+  | #74 | `54e1e04f8041b01b1d3b1fd6fbbed6ea351301b8` | Docs only: remove a local path from the release 10 record |
+  | #75 | `f4bf1c31cadb345e3f0addf2401e5a17e880b8e9` | Backend: `category` on `GET /api/v1/events` and `/events/:hash` (reuses `categoryForTopics`, `null` when unmatched, no extra queries); `POST /api/v1/suggestions` (HMAC auth, 3 per hour per client, tags stripped, 5 to 500 characters, kind `idea`, `bug` or `other`, `201 {received: true}`); migration `0018_suggestions.sql` |
+  | #76 | `21c864ceb533fc0284d16dee577b242774a3d6bc` | Frontend: `Intelligence`, `Event Intelligence` and `Events` merged into one `Events` link (`/` and `/intelligence` still work); 8 category chips on the feed (client-side filter of loaded articles, no extra `/api/feed` calls) and on `/topics`; briefing capped at 5 stories on the shared `StoryCard`; "You're all caught up" end markers; `Copy link` on article and event pages; `Version N` badge and `articles/day` line removed; event `category` read when present |
+
+- #76 was updated with `main` after #75 merged (a clean merge commit bringing only #75's 10 files),
+  CI re-ran green on that head, and it was merged pinned with `--match-head-commit`.
+- Both `wrangler.toml` files and both lockfiles are unchanged since release 10. Targets checked:
+  Worker `ai-news-intelligence`, D1 `f174571c-041a-47aa-b59b-78e67b8fe176`, no `[env.*]`,
+  `BACKEND_API` targets `ai-news-intelligence`. Secrets by name: `GEMINI_API_KEY` and
+  `HMAC_SECRET` (backend), `HMAC_SECRET` (frontend).
+- Before deploy, backend served `fd23d524-3538-40f5-be1a-cff0a6914c94` and frontend
+  `be8ffd5f-3b9b-4b74-8e8e-36f0ed87bced`, each at 100%.
+- Migration 0018 creates only `suggestions` (`id`, `created_at`, `message`, `kind`; no IP address,
+  email, user id or token), identical to `d1/schema.sql`, `IF NOT EXISTS`. Read-only pre-check:
+  no object with `suggestion` in its name existed.
+- D1 recovery bookmark captured at 2026-12-13T08:25:22Z, before the migration:
+  `00000bf0-00000062-00005140-0e138107d1357f96ced659652e712f3b` (not restored).
+
+**Changes and deployment**:
+
+| Step | Time (UTC) | Before | After |
+|---|---|---|---|
+| Migration 0018 | 08:25:29 | table absent | `suggestions` present, `COUNT(*)` 0 |
+| Backend deploy | 08:25:40 to 08:25:53 (`deployed_at` 08:25:46) | `fd23d524-3538-40f5-be1a-cff0a6914c94` | `513de21f-33b7-41df-a02f-16b1955b889b` (100%) |
+| Frontend build and deploy | 08:26:35 / 08:27:14 | `be8ffd5f-3b9b-4b74-8e8e-36f0ed87bced` | `59ba63ea-4c6d-427a-a337-0d3dfc7b91bb` (100%) |
+
+Migration first, then the backend, checked, then the frontend. No `--env`. Rollback targets:
+backend `fd23d524-3538-40f5-be1a-cff0a6914c94`, frontend `be8ffd5f-3b9b-4b74-8e8e-36f0ed87bced`
+(see E). Migration 0018 is additive and stays on rollback.
+
+**Verification after deployment**:
+
+- `GET /api/v1/health` HTTP 200 `healthy`: version `513de21f-…`, sources 6 active, 5 healthy,
+  1 breaker open (TechCrunch). The six security headers were present.
+- Events, read through the frontend's own `/api/*` routes (the backend endpoints need signed
+  requests): `/api/events?limit=20` returned 50 items, all with a `category` key (ai 18, science 3,
+  security 5, business 1, policy 1, entertainment 1, `null` 21); one event's detail has
+  `category: "ai"`; 0 items with raw tags.
+- `POST /api/v1/suggestions` was not exercised with a signed request: the route authenticates
+  before it validates, and the HMAC secret is not available to the operator. One unsigned POST
+  with invalid input returned HTTP 401 `Missing HMAC headers`, and `suggestions` still had 0 rows.
+  The 400 validation paths are covered only by `workers/tests/suggestions.test.ts` (CI). No
+  frontend code calls the endpoint yet.
+- Frontend: `/`, `/events`, one event page, one article page, `/topics`, one topic page,
+  `/foryou`, `/settings`, `/saved`, `/intelligence`, `/robots.txt` and `/sitemap.xml` HTTP 200;
+  the nav has one `Events` entry and no `Event Intelligence`.
+- Browser check (Chromium; every non-GET `/api/*` request blocked) of `/`, `/events`, one event
+  page, one article page and `/topics` in light, dark and auto at 390 and 1280 px: 6 of 6
+  combinations with no console errors, page errors or failed requests and no horizontal overflow.
+  Home showed 5 briefing cards, the "You're all caught up" marker, 9 category buttons (`All` and 8);
+  `/topics` showed 8 category links and its search narrowed the list; clicking the `AI` chip set
+  `?category=ai` with 0 additional `/api/feed` requests. Event and article pages each had one
+  `Copy link` button and no `Version N` or `articles/day` text.
+- First run on the new backend, job `5902` (09:00:07 to 09:00:22, 15 s): `completed`, no failed
+  stage, 5 external subrequests (budget 40), 55 D1 queries. Sources: Ars Technica, SiliconANGLE,
+  The Decoder, The Next Web and The Verge healthy with 0 inserted; TechCrunch down (`circuit_open`,
+  `Forbidden`, 686 consecutive failures, next probe 1797163209), the only warning. No articles were
+  inserted, so processing and briefs (5 events, 0 generated) had nothing to do. `GET /api/v1/health`
+  at 09:02 returned 200 `healthy`.
+- **Not yet confirmed:** images from The Next Web and The Decoder. Neither inserted anything in
+  job `5902`; their 13 and 15 stored articles all have no `image_url` (stored before the host
+  allow-list in release 10, no backfill). Check again after a run that inserts from either source.
+- No D1 Time Travel restore or rollback was required.
+
+**Merged to `main` after this release**:
+
+- PR #77 (`529e1bc`: KV-cache the default events list for 10 minutes; prune `rate_limit_logs`
+  hourly) was merged after `21c864c`. It is not part of this release and is not deployed.
+
+**Backlog from this release** (none blocks it):
+
+- `/topics` reads `?q=` from `window.location` inside the fetch callback (outside the scope of #76).
+- The category filter covers only the articles already loaded; it does not query the backend.
+- Event categories: 21 of 50 events have `category: null`, and some look off (for example a
+  merger and an acquisition story tagged `science`). Not changed here.
+- Signed validation checks for `POST /api/v1/suggestions` (400 cases) against production, and a
+  frontend form that calls it.
+
 Record each future release here in the same form.

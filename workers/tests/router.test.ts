@@ -112,22 +112,17 @@ it('GET /api/v1/events returns active events', async () => {
       expect(res.status).toBe(200);
     });
 
-    it('GET /api/v1/events cache keys differ when params differ', async () => {
+    it('GET /api/v1/events caches only the default shape; filtered shapes bypass KV', async () => {
       const env = makeEnv();
-      const req1 = await signedRequest('http://localhost/api/v1/events?min_articles=10', 'GET');
-      const req2 = await signedRequest('http://localhost/api/v1/events?min_articles=20', 'GET');
-
       const spy = vitest.spyOn(env.CACHE, 'get');
 
-      await route(req1, env);
-      const call1 = spy.mock.calls[0][0];
+      await route(await signedRequest('http://localhost/api/v1/events?min_articles=10', 'GET'), env);
+      await route(await signedRequest('http://localhost/api/v1/events?min_articles=20', 'GET'), env);
+      expect(spy).not.toHaveBeenCalled();
 
-      spy.mockClear();
-
-      await route(req2, env);
-      const call2 = spy.mock.calls[0][0];
-
-      expect(call1).not.toBe(call2);
+      await route(await signedRequest('http://localhost/api/v1/events', 'GET'), env);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0][0]).toBe('active_events:');
       spy.mockRestore();
     });
     it('GET /api/v1/events/:hash returns event detail with freshness and intelligence', async () => {

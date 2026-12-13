@@ -77,3 +77,27 @@ export async function withCache<T>(
   await setCache(key, result, env, ttlSeconds);
   return result;
 }
+
+/**
+ * Like withCache, but a KV failure never fails the request: a failed read is a
+ * miss (getCache already swallows it) and a failed write is ignored, so D1 is
+ * the fallback.
+ */
+export async function withCacheBestEffort<T>(
+  key: string,
+  fetcher: () => Promise<T>,
+  env: Env,
+  ttlSeconds: number = DEFAULT_TTL_SECONDS
+): Promise<T> {
+  const cached = await getCache<T>(key, env);
+  if (cached !== null) {
+    return cached;
+  }
+  const result = await fetcher();
+  try {
+    await setCache(key, result, env, ttlSeconds);
+  } catch {
+    // KV write failed (e.g. daily put limit): serve the D1 result anyway.
+  }
+  return result;
+}
