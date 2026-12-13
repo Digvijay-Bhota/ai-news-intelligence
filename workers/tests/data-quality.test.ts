@@ -222,6 +222,16 @@ describe('categories', () => {
       ['NASA launches deep space telescope mission', 'science'],
       ['Tight disk space limits software updates', 'software'],
       ['New office space opens downtown', null],
+      // Ambiguous title words dropped or tightened to require context:
+      ['Company to monitor employee emails', null],
+      ['Kafka streaming platform adds exactly-once', null],
+      ['Steam locomotive returns', null],
+      ['Doctors film surgery', null],
+      ['Company books audited', null],
+      ['Potato chips recall expands', null],
+      ['Valve announces Steam Deck OLED', 'gaming'],
+      ['Movie tops holiday box office', 'entertainment'],
+      ['Disney raises streaming service prices', 'entertainment'],
     ];
     for (const [title, expected, topics] of cases) {
       expect(eventCategory(title, topics)).toBe(expected);

@@ -141,7 +141,7 @@ export const TITLE_KEYWORDS: Record<Exclude<Category, 'tech'>, readonly string[]
     'gadgets', 'gadget', 'hardware', 'smartphone', 'smartphones', 'iphone', 'ipad',
     'android', 'wearable', 'wearables', 'smart home', 'smartwatch', 'smartwatches',
     'apple watch', 'laptop', 'laptops', 'tablet', 'tablets', 'headphone', 'headphones',
-    'earbuds', 'camera', 'cameras', 'monitor', 'monitors', 'robotics', 'robot', 'robots',
+    'earbuds', 'camera', 'cameras', 'computer monitor', 'oled monitor', 'robotics', 'robot', 'robots',
     'vr', 'virtual reality', 'semiconductor', 'semiconductors', 'gpu', 'gpus',
     'chipmaker', 'chipmakers', 'microchip', 'microchips', 'chip', 'chips',
   ],
@@ -153,12 +153,13 @@ export const TITLE_KEYWORDS: Record<Exclude<Category, 'tech'>, readonly string[]
   ],
   gaming: [
     'gaming', 'video game', 'video games', 'pc gaming', 'xbox', 'playstation', 'nintendo',
-    'nintendo switch', 'switch 2', 'steam', 'esports', 'game console', 'game consoles',
+    'nintendo switch', 'switch 2', 'steam deck', 'steam sale', 'valve steam', 'esports',
+    'game console', 'game consoles',
   ],
   entertainment: [
-    'entertainment', 'streaming', 'streaming service', 'streaming services', 'movie',
-    'movies', 'film', 'films', 'television', 'music', 'books', 'comics', 'star wars',
-    'marvel', 'netflix', 'disney', 'youtube', 'hollywood',
+    'entertainment', 'streaming service', 'streaming services', 'video streaming', 'music streaming',
+    'box office', 'film festival', 'feature film', 'movie', 'movies', 'television', 'music',
+    'comics', 'comic book', 'comic books', 'star wars', 'marvel', 'netflix', 'disney', 'youtube', 'hollywood',
   ],
 };
 
