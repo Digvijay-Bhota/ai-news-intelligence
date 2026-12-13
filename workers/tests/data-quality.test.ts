@@ -19,7 +19,7 @@ import { route } from '../src/router';
 import { runPipeline } from '../src/tasks/orchestrator';
 import { buildSignedRequest } from '../src/utils/hmac';
 import { capSeverity, cappedSeveritySql } from '../src/utils/severity';
-import { CATEGORIES, CATEGORY_TOPICS, categoryForTopics, eventCategory, topicCategory, topicKey } from '../src/utils/categories';
+import { CATEGORIES, CATEGORY_TOPICS, TITLE_KEYWORDS, categoryForTopics, eventCategory, topicCategory, topicKey } from '../src/utils/categories';
 import { relevanceDropReason } from '../src/utils/relevance';
 import { createMockEnv, TEST_SECRET } from './setup';
 import type { Env } from '../src/types';
@@ -167,15 +167,64 @@ describe('categories', () => {
     expect(eventCategory('')).toBeNull();
   });
 
-  it('maps every topic key to one category and every key is already normalized', () => {
-    const seen = new Map<string, string>();
-    for (const [category, keys] of Object.entries(CATEGORY_TOPICS)) {
-      expect(CATEGORIES).toContain(category);
-      for (const key of keys) {
-        expect(topicKey(key)).toBe(key);
-        expect(seen.get(key) ?? category).toBe(category);
-        seen.set(key, category);
+  it('maps every topic and title keyword to one category and every key is already normalized', () => {
+    for (const table of [CATEGORY_TOPICS, TITLE_KEYWORDS]) {
+      const seen = new Map<string, string>();
+      for (const [category, keys] of Object.entries(table)) {
+        expect(CATEGORIES).toContain(category);
+        for (const key of keys) {
+          expect(topicKey(key)).toBe(key);
+          expect(seen.get(key) ?? category).toBe(category);
+          seen.set(key, category);
+        }
       }
+    }
+  });
+
+  it('classifies real production event titles and avoids false science/null traps', () => {
+    // Previously wrong "science" or null production titles from the 50-event sample:
+    const cases: Array<[string, string | null, string[]?]> = [
+      ['SpaceX-Tesla Merger Called Off', 'business'],
+      ['Oura Acquires Counsel Health', 'business'],
+      ['Ukraine Drone Attack Verified by Commercial Satellites', null],
+      ['IBM Quantum Day 2026 Financial Forecast', 'business'],
+      ['Rollout of GPT-6.3 Astra', 'ai'],
+      ['Launch of GPT-6.3 Astra', 'ai'],
+      ['Lutnick Lobbies Senators Regarding Nvidia Chip Row Blame', 'policy'],
+      ['Healthcare CEO Compensation Report Released', 'business'],
+      ['LiveWire Files for Chapter 11 Bankruptcy', 'business'],
+      ['CDC updates 2026 measles death toll', 'science'],
+      ['FISA Section 702 NDAA Extension Fails', 'policy'],
+      ['Nasdaq 100 Annual Reshuffle', 'business'],
+      // Real production titles that must stay unchanged:
+      ['OpenAI Misses November Targets', 'ai'],
+      ['Ledger Bitcoin App Security Flaw', 'security'],
+      ['Court Denies Stay on FCC TV Ownership Cap Repeal', 'policy'],
+      ['European startups test blockchain for identity and records', 'business'],
+      ['Netflix Secures FIFA World Cup Streaming Rights', 'entertainment'],
+      ['Communication Restored', null],
+      ['Model 7 Crosses Warning Threshold', null],
+      ['Release and Review of the KO-Amp 35', null],
+      // Topic-backed detail overrides title fallback when matching topics exist:
+      ['Healthcare CEO Compensation Report Released', 'business', ['Health', 'Healthcare', 'CEO compensation']],
+      ['Lutnick Lobbies Senators Regarding Nvidia Chip Row Blame', 'policy', ['NVIDIA', 'Semiconductors', 'Government and policy']],
+      ['SpaceX-Tesla Merger Called Off', 'business', ['SpaceX', 'Elon Musk', 'Tesla', 'Business', 'Merger']],
+      // chip, GPU, quantum, space only when the title clearly says so:
+      ['Startup raises $50M Series B funding', 'business'],
+      ['Databricks files for IPO', 'business'],
+      ['Chipmaker reports Q3 earnings', 'business'],
+      ['Nvidia unveils next-gen GPU', 'devices'],
+      ['TSMC 2nm chip enters mass production', 'devices'],
+      ['Blue chip stocks rally on earnings', 'business'],
+      ['Friends chip in for birthday gift', null],
+      ['IBM unveils 1,000-qubit quantum processor', 'science'],
+      ['Quantum leap in office design', null],
+      ['NASA launches deep space telescope mission', 'science'],
+      ['Tight disk space limits software updates', 'software'],
+      ['New office space opens downtown', null],
+    ];
+    for (const [title, expected, topics] of cases) {
+      expect(eventCategory(title, topics)).toBe(expected);
     }
   });
 });
