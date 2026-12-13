@@ -10,7 +10,8 @@ import { GET as GET_FOR_YOU } from '../src/app/api/feed/for-you/route';
 import { env } from 'cloudflare:workers';
 
 vi.mock('../src/lib/session', () => ({
-  getOrCreateUserId: vi.fn(() => 'test-user-id')
+  getOrCreateUserId: vi.fn(() => 'test-user-id'),
+  readUserId: vi.fn(() => null),
 }));
 
 vi.mock('cloudflare:workers', () => ({
