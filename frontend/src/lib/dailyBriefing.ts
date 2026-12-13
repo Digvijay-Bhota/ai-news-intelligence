@@ -28,6 +28,7 @@ export interface BriefingStory {
   uncertainty: string | null;
   entities: { name: string; type: string }[];
   topics: string[];
+  category: string | null;
   lastActivityAt: number | null;
   isDeveloping: boolean;
   isCritical: boolean;
@@ -165,6 +166,7 @@ export function toBriefingStory(detail: EventDetail): BriefingStory {
       .slice(0, 4)
       .map(e => ({ name: e.name.trim(), type: text(e.type) ?? '' })),
     topics: (intelligence?.unique_topics ?? []).map(text).filter((t): t is string => !!t).slice(0, 2),
+    category: text((event as { category?: unknown }).category),
     lastActivityAt: event.last_published_at ?? null,
     isDeveloping: event.freshness === 'developing',
     isCritical: event.severity === 'critical',

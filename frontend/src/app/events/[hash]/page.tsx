@@ -13,6 +13,7 @@ import { SourceChip } from '../../../components/Editorial/SourceChip';
 import { CommunityDiscussion } from '../../../components/CommunityDiscussion';
 import { EventBriefCard } from '../../../components/EventBriefCard';
 import { ShareButton } from '../../../components/ShareButton';
+import { CopyLinkButton } from '../../../components/CopyLinkButton';
 import { socialMetadata, eventShareDescription, SITE_DESCRIPTION } from '../../../lib/social-metadata';
 
 export const runtime = 'edge';
@@ -116,11 +117,12 @@ export default async function EventPage({ params }: { params: Promise<{ hash: st
   return (
     <article className="max-w-4xl mx-auto pb-24">
       {/* Navigation & Utilities */}
-      <div className="flex items-center justify-between mb-8">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-8">
         <Link href="/" className="font-sans text-sm font-bold text-slate hover:text-charcoal uppercase tracking-widest flex items-center gap-1.5 transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
           &larr; Front Page
         </Link>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          <CopyLinkButton path={`/events/${event.hash}`} />
           <ShareButton path={`/events/${event.hash}`} title={event.title} />
           <FollowButton targetType="event" targetId={event.hash} compact={false} />
         </div>
@@ -156,7 +158,7 @@ export default async function EventPage({ params }: { params: Promise<{ hash: st
           <span>Latest: {lastReport}</span>
         </Metadata>
 
-        {intelligence && (intelligence.unique_topics?.length > 0 || intelligence.top_source || intelligence.days_active !== null || intelligence.coverage_density !== null) && (
+        {intelligence && (intelligence.unique_topics?.length > 0 || intelligence.top_source || (intelligence.days_active !== null && intelligence.days_active !== undefined)) && (
           <div className="mt-6 font-sans text-sm">
             <SectionLabel className="border-none text-xs pb-2 !mb-2 text-slate">Coverage Intelligence</SectionLabel>
             <div className="flex flex-col gap-2.5">
@@ -180,12 +182,6 @@ export default async function EventPage({ params }: { params: Promise<{ hash: st
                 <div className="flex items-center gap-2">
                   <span className="text-slate uppercase tracking-wider text-[11px] font-bold w-28 shrink-0">Duration:</span>
                   <span className="text-charcoal font-medium text-xs">ACTIVE FOR {intelligence.days_active} {intelligence.days_active === 1 ? 'DAY' : 'DAYS'}</span>
-                </div>
-              )}
-              {intelligence.coverage_density !== null && intelligence.coverage_density !== undefined && (
-                <div className="flex items-center gap-2">
-                  <span className="text-slate uppercase tracking-wider text-[11px] font-bold w-28 shrink-0">Density:</span>
-                  <span className="text-charcoal font-medium text-xs">{intelligence.coverage_density.toFixed(1)} articles/day</span>
                 </div>
               )}
             </div>

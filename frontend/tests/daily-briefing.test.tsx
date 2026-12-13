@@ -79,6 +79,7 @@ describe('DailyBriefing states', () => {
     expect(leadCard.getByRole('link', { name: /3 sources and 3 articles for:/ })).toHaveAttribute('href', '/events/e1#source-material');
     expect(leadCard.getByRole('link', { name: /1 citation for:/ })).toHaveAttribute('href', '/events/e1#evidence-sources');
     expect(leadCard.getByText(/^Updated /)).toBeInTheDocument();
+    expect(screen.getByText("You're all caught up")).toBeInTheDocument();
     expect(api.fetchActiveEvents).toHaveBeenCalledTimes(1);
     expect(vi.mocked(api.fetchEvent).mock.calls.length).toBeLessThanOrEqual(8);
   });
@@ -149,7 +150,7 @@ describe('BriefingStoryCard', () => {
     expect(container.querySelector(`img[src="${imageUrl}"]`)).toBeNull();
     expect(container.innerHTML).not.toContain(imageUrl);
     expect(screen.queryByText('Verge Photo Desk')).not.toBeInTheDocument();
-    expect(screen.getByTestId('story-visual-fallback')).toBeInTheDocument();
+    expect(screen.getByTestId('story-card-placeholder')).toBeInTheDocument();
   });
 
   it('omits sections whose data is missing', () => {
@@ -175,7 +176,9 @@ describe('BriefingStoryCard', () => {
   it('uses only native, labelled, keyboard-focusable controls in reading order', () => {
     render(<BriefingStoryCard story={toBriefingStory(recentDetail('e1').data)} lead position={1} />);
     const article = screen.getByRole('article');
-    const focusables = Array.from(article.querySelectorAll<HTMLElement>('a, button, [tabindex]'));
+    const focusables = Array.from(
+      article.querySelectorAll<HTMLElement>('a:not([tabindex="-1"]), button, [tabindex]:not([tabindex="-1"])'),
+    );
     expect(focusables.every(el => el.tagName === 'A' || el.tagName === 'BUTTON')).toBe(true);
     expect(focusables.every(el => !el.hasAttribute('tabindex') || Number(el.getAttribute('tabindex')) <= 0)).toBe(true);
     expect(focusables.map(el => el.getAttribute('aria-label') ?? el.textContent)).toEqual([
@@ -202,7 +205,7 @@ describe('BriefingStoryCard', () => {
     mockBriefing(['e1', 'e2', 'e3']);
     render(<DailyBriefing />);
     const lead = (await screen.findByRole('heading', { level: 2 })).closest('article')!;
-    expect(lead.className).toMatch(/\blg:grid-cols-12\b/);
+    expect(lead.className).toMatch(/\blg:flex-row\b/);
     const grid = screen.getAllByRole('article')[1].parentElement!;
     expect(grid.className).toMatch(/\bgrid-cols-1\b/);
     expect(grid.className).toMatch(/\bsm:grid-cols-2\b/);
@@ -232,7 +235,7 @@ describe('BriefingStoryCard', () => {
     }
     expect(screen.queryByText(/written before the latest reports/)).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /citation/ })).not.toBeInTheDocument();
-    expect(screen.getByTestId('story-visual-fallback')).toBeInTheDocument();
+    expect(screen.getByTestId('story-card-placeholder')).toBeInTheDocument();
   });
 
   it('renders structured intelligence terms and values inside semantic definition lists', () => {
@@ -256,8 +259,8 @@ describe('BriefingStoryCard', () => {
     const d = recentDetail('e1');
     render(<BriefingStoryCard story={toBriefingStory(d.data)} position={2} />);
     expect(screen.getByText('Machine Learning')).toBeInTheDocument();
-    expect(screen.getByTestId('story-visual-fallback')).toHaveAttribute('aria-hidden', 'true');
-    expect(screen.getByTestId('story-visual-fallback')).not.toHaveTextContent('Machine Learning');
+    expect(screen.getByTestId('story-card-placeholder')).toHaveAttribute('data-category', 'tech');
+    expect(screen.getByTestId('story-card-placeholder')).not.toHaveTextContent('Machine Learning');
   });
 });
 

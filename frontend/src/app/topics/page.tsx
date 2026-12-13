@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { fetchTopics } from '../../lib/api';
+import { CATEGORY_STYLES, MAIN_CATEGORIES } from '../../lib/categories';
 import { FollowButton } from '../../components/FollowButton';
 import type { Topic } from '../../types';
 
@@ -18,6 +19,8 @@ export default function TopicsPage() {
         const res = await fetchTopics();
         if (res.success && res.data) {
           setTopics(res.data.filter(t => t.active === 1));
+          const initialQ = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('q') : null;
+          if (initialQ) setSearch(initialQ);
         } else {
           setError(true);
         }
@@ -101,6 +104,24 @@ export default function TopicsPage() {
           </div>
         </div>
       </div>
+
+      {/* Main category chips */}
+      <section aria-label="Main categories" className="mb-8">
+        <h2 className="text-xs font-bold uppercase tracking-wider text-slate mb-3">
+          Main categories
+        </h2>
+        <div className="flex flex-wrap gap-2">
+          {MAIN_CATEGORIES.map(cat => (
+            <Link
+              key={cat}
+              href={`/?category=${cat}`}
+              className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-medium border border-border bg-surface text-charcoal hover:border-accent-border hover:bg-accent-soft hover:text-accent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            >
+              {CATEGORY_STYLES[cat].label}
+            </Link>
+          ))}
+        </div>
+      </section>
 
       {loading ? (
         <div className="space-y-6">

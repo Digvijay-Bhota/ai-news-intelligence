@@ -82,22 +82,20 @@ afterEach(() => {
 });
 
 describe('Header navigation link', () => {
-  it('renders Event Intelligence nav link next to existing links with active aria-current', () => {
+  it('merges Intelligence, Event Intelligence and Events into one Events nav link while keeping home wordmark', () => {
     render(<Header />);
+    expect(screen.getByRole('link', { name: 'AI News Intelligence — Home' })).toHaveAttribute('href', '/');
     const nav = screen.getByRole('navigation', { name: 'Primary navigation' });
     const links = within(nav).getAllByRole('link');
     expect(links.map(l => l.textContent)).toEqual([
-      'Intelligence',
-      'Event Intelligence',
       'Events',
       'For You',
       'Topics',
       'Saved',
       'Settings',
     ]);
-    const activeLink = within(nav).getByRole('link', { name: 'Event Intelligence' });
-    expect(activeLink).toHaveAttribute('href', '/intelligence');
-    expect(activeLink).toHaveAttribute('aria-current', 'page');
+    expect(within(nav).getByRole('link', { name: 'Events' })).toHaveAttribute('href', '/events');
+    expect(within(nav).queryByRole('link', { name: 'Event Intelligence' })).not.toBeInTheDocument();
   });
 });
 

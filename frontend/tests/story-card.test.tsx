@@ -133,6 +133,24 @@ describe('EventCard', () => {
       .toHaveAttribute('href', '/events/abc123#source-material');
   });
 
+  it('uses event.category when present and falls back to the default tile otherwise', () => {
+    const { rerender } = render(
+      <FollowsProvider>
+        <EventCard event={{ ...event, category: 'security' }} />
+      </FollowsProvider>,
+    );
+    const tile = screen.getByTestId('story-card-placeholder');
+    expect(tile).toHaveAttribute('data-category', 'security');
+    expect(tile).toHaveTextContent('Security');
+
+    rerender(
+      <FollowsProvider>
+        <EventCard event={{ ...event, category: 'unknown-cat' }} />
+      </FollowsProvider>,
+    );
+    expect(screen.getByTestId('story-card-placeholder')).toHaveAttribute('data-category', 'tech');
+  });
+
   it('uses no red for critical stories', () => {
     const { container } = renderEvent();
     expect(container.innerHTML).not.toMatch(/breaking/);

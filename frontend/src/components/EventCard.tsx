@@ -123,13 +123,14 @@ export function EventCard({
   }
 
   // Standard and lead: the shared story card. Events carry no image of their own,
-  // so they show the category-tinted placeholder (the API sends no event category).
+  // so they show the category-tinted placeholder (default "tech" until the API sends category).
+  const eventCategory = typeof event.category === 'string' ? event.category : null;
   return (
     <StoryCard
       href={`/events/${event.hash}`}
       title={event.title}
       summary={event.description}
-      category={null}
+      category={eventCategory}
       source={hasSource ? sourceLabel : null}
       publishedAt={event.last_published_at}
       headingLevel={lead ? 'h2' : 'h3'}

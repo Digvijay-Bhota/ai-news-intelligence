@@ -163,9 +163,6 @@ export function EventBriefCard({
           <h2 className="text-lg font-bold text-ink">Intelligence Brief</h2>
         </div>
         <div className="flex items-center gap-2 shrink-0">
-          <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold font-mono bg-surface-subtle text-charcoal border border-border uppercase">
-            Version {brief_metadata?.version ?? 1}
-          </span>
           <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-accent-soft text-accent border border-accent-border uppercase tracking-wide">
             AI Synthesis
           </span>

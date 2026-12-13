@@ -6,8 +6,6 @@ import Link from 'next/link';
 import { ThemeToggle } from './ThemeToggle';
 
 const navLinks: { name: string; href: string }[] = [
-  { name: 'Intelligence', href: '/' },
-  { name: 'Event Intelligence', href: '/intelligence' },
   { name: 'Events', href: '/events' },
   { name: 'For You', href: '/foryou' },
   { name: 'Topics', href: '/topics' },

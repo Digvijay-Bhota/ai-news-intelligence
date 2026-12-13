@@ -44,9 +44,13 @@ function StoryMedia({
   const credit = showImage ? image?.credit?.trim() : null;
 
   return (
-    <div className={lead ? 'lg:w-1/2 lg:shrink-0' : ''}>
-      <Link href={href} tabIndex={-1} aria-hidden="true" className="block">
-        <div className="relative aspect-[16/9] w-full overflow-hidden bg-skeleton">
+    <div className={lead ? 'flex flex-col lg:w-1/2 lg:shrink-0' : ''}>
+      <Link href={href} tabIndex={-1} aria-hidden="true" className={`block ${lead ? 'lg:flex-1' : ''}`}>
+        <div
+          className={`relative aspect-[16/9] w-full overflow-hidden bg-skeleton ${
+            lead ? 'lg:aspect-auto lg:h-full lg:min-h-[16rem]' : ''
+          }`}
+        >
           {showImage ? (
             // eslint-disable-next-line @next/next/no-img-element -- publisher-hosted image on an approved host; next/image is not configured for them
             <img
@@ -161,15 +165,19 @@ export function StoryCard({
 
         {children}
 
-        <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 pt-1 font-sans text-sm text-slate">
-          {source && <span className="font-medium text-charcoal">{source}</span>}
-          {source && publishedAt ? <span aria-hidden="true">·</span> : null}
-          {publishedAt ? (
-            <time dateTime={new Date(publishedAt * 1000).toISOString()}>{formatRelativeTime(publishedAt)}</time>
-          ) : null}
-        </div>
+        {(source || publishedAt) ? (
+          <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 pt-1 font-sans text-sm text-slate">
+            {source && <span className="font-medium text-charcoal">{source}</span>}
+            {source && publishedAt ? <span aria-hidden="true">·</span> : null}
+            {publishedAt ? (
+              <time dateTime={new Date(publishedAt * 1000).toISOString()}>{formatRelativeTime(publishedAt)}</time>
+            ) : null}
+          </div>
+        ) : (
+          <div className="mt-auto" aria-hidden="true" />
+        )}
 
-        <div className="flex items-center justify-between gap-3 border-t border-divider pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-divider pt-3">
           <div className="font-sans text-sm font-medium text-accent">{original}</div>
           {actions && <div className="flex items-center gap-1">{actions}</div>}
         </div>
