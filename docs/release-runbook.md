@@ -1297,4 +1297,89 @@ Backend, checked, then frontend. No `--env`, no migration.
 - Release 11's backlog items still stand (the `/topics` `?q=` read; the category filter covers
   only loaded articles).
 
+### 2026-12-13 — release of `2bc7fa91edcd89a37dae0d409bb6d1bb1ec6638a` (release 13)
+
+Released PR #81 (event title category fallback narrowed) and PR #82 (public events views
+precomputed into KV hourly). Backend and frontend, no migration (no `d1/`, `wrangler.toml` or
+lockfile change since release 12). Workers CI and Frontend CI passed on the exact commit (push to
+`main`; build guard: 187 files). Deployed manually with Wrangler 3.114.17 from a clean, locked
+worktree pinned to the exact commit, with `npm ci` in `workers/` and `frontend/`. No full local
+suites were run for the release; the CI runs on the commit stood in for them. Times are UTC.
+
+**Source and pre-release state** (read-only):
+
+- Commit `2bc7fa91edcd89a37dae0d409bb6d1bb1ec6638a`. PRs merged to `main` since release 12
+  (`28d4b56`, record #80 at `f919b45`), in order:
+
+  | PR | Merge commit | Change |
+  |---|---|---|
+  | #81 | `0efb84c` | Backend: the event title category fallback is narrower and no longer maps some non-science titles to `science` |
+  | #82 | `2bc7fa91edcd89a37dae0d409bb6d1bb1ec6638a` | Backend: `GET /api/v1/events` is served from KV. Each hourly run reads every active event once (one D1 statement) and writes the list and summary of 18 shapes (the default; each freshness; each severity; sort `recent` and `coverage`; each freshness with each of those two sorts) with a 24 h TTL and a `generated_at` field. A stored value is served however old it is. Any other valid shape (for example `min_articles` above 0, freshness with severity, severity with sort), or a precomputed shape missing from KV, is answered with 200 by filtering and ordering the default shape's items in memory, with the default summary and no D1 read. The default shape falls back to D1 on a KV miss and writes KV. Invalid parameter values still return 400. The precompute runs at the end of the run inside a try/catch, counts 1 D1 statement and 18 KV puts against the internal budget (skipped past 555 of 600), and is recorded as `events_cache` in the run summary |
+
+- #82 first failed Workers CI (two tests: the index-migration test sliced the stats SQL by a
+  marker the change had moved, and a data-quality test asked for a filtered shape before KV was
+  filled) and got a changes-requested review. After that fix, AGY still asked for changes because
+  the `/events` filters would have returned 400 or 503 for shapes outside the 18. The fixed head
+  `009a1d9` (24 h TTL, in-memory filtering, never 400 or 503 for a valid value) was approved with
+  both CIs green and merged pinned to that head with the merge API (`sha` check).
+- Targets checked: Worker `ai-news-intelligence`, D1 `f174571c-041a-47aa-b59b-78e67b8fe176`, no
+  `[env.*]`, `BACKEND_API` targets `ai-news-intelligence`. Secrets by name: `GEMINI_API_KEY` and
+  `HMAC_SECRET` (backend), `HMAC_SECRET` (frontend).
+- Before deploy, backend served `9dc87957-a988-46e5-a1ec-dbcb6567dc00` and frontend
+  `d61e742f-1c7a-4838-851b-a5a7919f494e`, each at 100%. These are the rollback targets.
+- D1 recovery bookmark captured at 2026-12-13T11:40:49Z, before the deploy:
+  `00000bff-0000003e-00005140-a2611e52fbad904e4482e072aaa8c0fd` (not restored).
+- Timing: deployed at minutes 41 to 42, so the minute-00 cron followed within 20 minutes.
+
+**Deployment**:
+
+| Step | Time (UTC) | Before | After |
+|---|---|---|---|
+| Backend deploy | 11:41:01 to 11:41:11 | `9dc87957-a988-46e5-a1ec-dbcb6567dc00` | `ff856de6-8a96-4902-80e3-b908df888379` |
+| Frontend build and deploy | 11:41:45 / 11:42:35 | `d61e742f-1c7a-4838-851b-a5a7919f494e` | `a10266f9-fa8d-4fbd-ba6b-e4713e879a64` |
+
+Backend, checked, then frontend. No `--env`, no migration.
+
+**Verification after deployment**:
+
+- Cold start, right after the backend deploy (KV had no `generated_at` values yet): `GET
+  /api/v1/health` HTTP 200 `healthy`. Through the frontend's `/api/events`, the default shape,
+  `?severity=high`, `?freshness=active&sort=recent`, `?min_articles=2` and
+  `?freshness=stale&severity=low` all returned HTTP 200 (the default from the D1 fallback, written
+  to KV; the others filtered from it). No 503 at any point. `/events` returned 200. As expected
+  for the in-memory path, shapes that look past the default top 50 returned few items (for example
+  `?severity=high`: 0).
+- After the 12:00 cron: job `5905` (12:00:07 to 12:00:43) `completed`, no failed stage, 126 D1
+  queries (job 5904: 91; this run processed more articles, and the precompute adds one statement),
+  24 KV operations (18 of them the precompute puts). Its `events_cache`: 18 shapes, 18 written, 0
+  failed, not skipped. KV (`wrangler kv key list`, prefix `active_events`): 18 keys, every one
+  with about 86,270 s left, so written with the 24 h TTL. All 18 shapes returned HTTP 200 through
+  `/api/events` with the same `generated_at` (`1797163242`); the filtered ones were exact (for
+  example `?severity=critical`: 8 items, `?freshness=developing`: 1, `?severity=warning` and
+  `?severity=info`: 0). Health HTTP 200 `healthy` afterwards, last success 12:00:43.
+- Browser check (Chromium; non-GET `/api/*` requests blocked): `/`, `/events` and `/topics` in
+  light and dark at 390 and 1280 px: 12 of 12 combinations HTTP 200 with no console errors, page
+  errors, failed requests or HTTP errors, and no horizontal overflow. Background `rgb(246, 245,
+  241)` light, `rgb(19, 19, 21)` dark. (The first two attempts failed on a name-resolution error
+  and a timeout in the browser while `curl` to the same host worked; a retry with navigation
+  retries passed.)
+- Categories on the live default list after the cron: 13 of 50 events had `category: null` (21 of
+  50 in release 12). First five: business ("IBM Quantum Day 2026 Financial Forecast"), ai ("OpenAI
+  Misses November Targets"), null ("Chamberlain Revises MyQ Terms of Service"), ai ("Rollout of
+  GPT-6.3 Astra"), ai ("OpenAI Releases 12 New Math Manuscripts ...").
+- No D1 Time Travel restore or rollback was required.
+
+**Backlog from this release** (none blocks it):
+
+- Shapes outside the 18 are answered from the default shape's top 50 items with the global summary,
+  so they can omit matching events ranked below 50 (the `/events` `min_articles` input and the
+  freshness-with-severity or severity-with-sort combinations). Narrowing the filter UI to the 18
+  shapes, or caching a larger superset, would make them exact.
+- The public rate limiter still writes and reads `rate_limit_logs` in D1 on every public request,
+  events included, so a public events request is not yet free of D1.
+- The summary still reports about 2,400 active events, about 2,330 of them stale, while the list
+  shows 50. The stats scan now runs once an hour instead of per cache miss; stale events cannot be
+  left out of it without changing the summary the frontend shows.
+- A cached list can be older than an hour when runs fail; `generated_at` says how old it is.
+
 Record each future release here in the same form.
