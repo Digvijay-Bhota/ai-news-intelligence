@@ -1,4 +1,4 @@
-import { getOrCreateUserId } from '../../../lib/session';
+import { readUserId } from '../../../lib/session';
 import { NextRequest, NextResponse } from 'next/server';
 import { generateHmac } from '../../../utils/hmac';
 import { env } from 'cloudflare:workers';
@@ -9,7 +9,7 @@ export const runtime = 'edge';
 
 export async function GET(request: NextRequest) {
   try {
-    await getOrCreateUserId(request);
+    await readUserId();
     const secret = env.HMAC_SECRET;
 
     if (!secret) {
