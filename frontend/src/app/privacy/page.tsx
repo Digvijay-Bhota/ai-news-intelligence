@@ -50,6 +50,15 @@ export default function PrivacyPage() {
         </p>
       </InfoSection>
 
+      <InfoSection title="Suggestions">
+        <p>
+          If you submit feedback through the suggestion box, only your message and its selected type (idea, bug, or
+          other) are stored, and they are not linked to the cookie ID. We do not ask for a name or email, so do not
+          include personal details in your message. Rate limiting for suggestions uses your client IP address as already
+          described on this page.
+        </p>
+      </InfoSection>
+
       <InfoSection title="Other services your visit reaches">
         <ul className={listClass}>
           <li>The site runs on Cloudflare Workers, so Cloudflare processes every request.</li>

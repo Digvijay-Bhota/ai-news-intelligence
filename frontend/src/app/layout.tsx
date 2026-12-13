@@ -54,6 +54,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                 <li><Link href="/sources" className={footerLink}>Sources</Link></li>
                 <li><Link href="/privacy" className={footerLink}>Privacy</Link></li>
                 <li><Link href="/terms" className={footerLink}>Terms</Link></li>
+                <li><Link href="/suggest" className={footerLink}>Suggest an idea</Link></li>
                 <li>
                   <a href={ISSUES_URL} target="_blank" rel="noopener noreferrer" className={footerLink}>
                     Contact and takedown

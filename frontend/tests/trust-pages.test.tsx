@@ -61,6 +61,9 @@ describe('static trust pages', () => {
     expect(text).toContain('ai_news_user_id');
     expect(text).toContain('IP address');
     expect(text).toMatch(/No email address is asked for or stored/);
+    expect(text).toContain('Suggestions');
+    expect(text).toMatch(/only your message and its selected type/);
+    expect(text).toMatch(/do not include personal details/i);
   });
 });
 
@@ -100,13 +103,14 @@ describe('Sources page', () => {
 });
 
 describe('footer', () => {
-  it('links to About, Sources, Privacy, Terms and the GitHub issues', async () => {
+  it('links to About, Sources, Privacy, Terms, Suggest an idea and GitHub issues', async () => {
     const { default: RootLayout } = await import('../src/app/layout');
     const html = renderToStaticMarkup(<RootLayout><p>page</p></RootLayout>);
     const footer = html.slice(html.indexOf('<footer'));
-    for (const href of ['/about', '/sources', '/privacy', '/terms', ISSUES_URL]) {
+    for (const href of ['/about', '/sources', '/privacy', '/terms', '/suggest', ISSUES_URL]) {
       expect(footer).toContain(`href="${href}"`);
     }
+    expect(footer).toContain('Suggest an idea');
   });
 });
 
