@@ -579,7 +579,7 @@ async function runPipelineCounted(env: Env, counter: D1QueryCounter, budget: Run
         // logging must never affect the run
       }
     }
-    // Public events views: 1 D1 statement + one KV put per shape, counted against
+    // Public events views: 2 D1 statements (stats + lead images) + one KV put per shape, counted against
     // the run's internal budget (skipped past EVENTS_PRECOMPUTE_INTERNAL_CAP). Never fails the run.
     let listedEventHashes: string[] | null = null;
     try {

@@ -1,13 +1,17 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
+  EVENTS_PRECOMPUTE_D1_STATEMENTS,
   EVENTS_PRECOMPUTE_INTERNAL_CAP,
   EVENTS_CACHE_TTL_SECONDS,
   PRECOMPUTED_SHAPES,
+  attachLeadImages,
   eventsShapeKey,
+  filterEventsPayload,
+  pickLeadImages,
   precomputeEventsCache,
   selectEvents,
 } from '../src/utils/events-cache';
-import type { ActiveEventStatRow } from '../src/db/client';
+import type { ActiveEventStatRow, EventImageCandidateRow } from '../src/db/client';
 import { createMockEnv, createMockKVNamespace } from './setup';
 
 const NOW = 1_800_000_000;
@@ -78,25 +82,54 @@ describe('PRECOMPUTED_SHAPES', () => {
   });
 });
 
-function dbWithRows(rows: ActiveEventStatRow[]) {
+const VERGE = 'https://platform.theverge.com/wp-content/uploads/lead.jpg';
+const candidate = (o: Partial<EventImageCandidateRow>): EventImageCandidateRow => ({
+  event_id: 1, image_url: VERGE, image_credit: 'Jane Doe / The Verge', link: 'https://www.theverge.com/a', source: 'The Verge', ...o,
+});
+// What EVENT_IMAGE_CANDIDATES_SQL returns: best article first. Event 1 has a valid lead; event 3's
+// first candidate is from a source without approved hosts, so its second one wins; event 4's only
+// candidate has a host that is not on the list.
+const IMAGE_ROWS: EventImageCandidateRow[] = [
+  candidate({ event_id: 1 }),
+  candidate({ event_id: 3, image_url: 'https://techcrunch.com/x.jpg', image_credit: null, link: 'https://techcrunch.com/x', source: 'TechCrunch' }),
+  candidate({ event_id: 3, image_url: 'https://media.thenextweb.com/b.jpg', image_credit: null, link: 'javascript:alert(1)', source: 'The Next Web' }),
+  candidate({ event_id: 4, image_url: 'https://evil.example.com/c.jpg', source: 'The Verge' }),
+];
+
+function dbWithRows(rows: ActiveEventStatRow[], imageRows: EventImageCandidateRow[] = IMAGE_ROWS, imageError?: Error) {
   const sqls: string[] = [];
+  const binds: unknown[][] = [];
   const db = {
     prepare(sql: string) {
       sqls.push(sql);
-      return { all: async () => ({ results: rows }) };
+      const stmt = {
+        bind(...params: unknown[]) { binds.push(params); return stmt; },
+        all: async () => {
+          if (sql.includes('json_each')) {
+            if (imageError) throw imageError;
+            return { results: imageRows };
+          }
+          return { results: rows };
+        },
+      };
+      return stmt;
     },
   } as unknown as D1Database;
-  return { db, sqls };
+  return { db, sqls, binds };
 }
 
 describe('precomputeEventsCache', () => {
-  it('uses 1 D1 statement and one 24-hour KV put per shape', async () => {
-    const { db, sqls } = dbWithRows(ROWS);
+  it('uses 2 D1 statements (stats + one batched lead-image query) and one 24-hour KV put per shape', async () => {
+    const { db, sqls, binds } = dbWithRows(ROWS);
     const cache = createMockKVNamespace();
     const put = vi.spyOn(cache, 'put');
     const res = await precomputeEventsCache(createMockEnv({ DB: db, CACHE: cache }), NOW, 100);
     expect(res).toEqual({ shapes: 18, written: 18, failed: 0, skipped: null });
-    expect(sqls).toHaveLength(1);
+    expect(EVENTS_PRECOMPUTE_D1_STATEMENTS).toBe(2);
+    expect(sqls).toHaveLength(EVENTS_PRECOMPUTE_D1_STATEMENTS);
+    // The one image statement gets every listed event id once, as a JSON array (never one query per event or shape).
+    expect(binds).toHaveLength(1);
+    expect(JSON.parse(binds[0][0] as string).sort((a: number, b: number) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
     expect(put).toHaveBeenCalledTimes(18);
     for (const call of put.mock.calls) expect(call[2]).toEqual({ expirationTtl: EVENTS_CACHE_TTL_SECONDS });
     expect(EVENTS_CACHE_TTL_SECONDS).toBe(86400);
@@ -106,16 +139,60 @@ describe('precomputeEventsCache', () => {
     expect(stored.generated_at).toBe(NOW);
   });
 
+  it('puts the lead image, credit and article link on the items of every shape, and nulls elsewhere', async () => {
+    const { db } = dbWithRows(ROWS);
+    const cache = createMockKVNamespace();
+    await precomputeEventsCache(createMockEnv({ DB: db, CACHE: cache }), NOW, 0);
+    const imageOf = (items: { id: number }[], id: number) => {
+      const { image_url, image_credit, image_link } = items.find((i) => i.id === id) as Record<string, unknown> & { id: number };
+      return { image_url, image_credit, image_link };
+    };
+    for (const shape of PRECOMPUTED_SHAPES) {
+      const stored = JSON.parse((await cache.get(eventsShapeKey(shape))) as string);
+      for (const item of stored.items) {
+        expect(Object.keys(item)).toEqual(expect.arrayContaining(['image_url', 'image_credit', 'image_link']));
+      }
+      const first = stored.items.find((i: { id: number }) => i.id === 1);
+      if (first) expect(imageOf(stored.items, 1)).toEqual({ image_url: VERGE, image_credit: 'Jane Doe / The Verge', image_link: 'https://www.theverge.com/a' });
+      const third = stored.items.find((i: { id: number }) => i.id === 3);
+      // Second candidate wins; its non-http(s) article link is dropped but the image stays.
+      if (third) expect(imageOf(stored.items, 3)).toEqual({ image_url: 'https://media.thenextweb.com/b.jpg', image_credit: null, image_link: null });
+      const fourth = stored.items.find((i: { id: number }) => i.id === 4);
+      if (fourth) expect(imageOf(stored.items, 4)).toEqual({ image_url: null, image_credit: null, image_link: null });
+    }
+  });
+
+  it('still writes every shape, with null images, when the image statement fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { db } = dbWithRows(ROWS, IMAGE_ROWS, new Error('D1 image query failed'));
+    const cache = createMockKVNamespace();
+    const res = await precomputeEventsCache(createMockEnv({ DB: db, CACHE: cache }), NOW, 0);
+    expect(res).toEqual({ shapes: 18, written: 18, failed: 0, skipped: null });
+    const stored = JSON.parse((await cache.get('active_events:')) as string);
+    expect(stored.items.every((i: { image_url: unknown }) => i.image_url === null)).toBe(true);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain('events_lead_images_failed');
+    warn.mockRestore();
+  });
+
+  it('runs no image statement when no event is listed', async () => {
+    const { db, sqls } = dbWithRows([]);
+    const res = await precomputeEventsCache(createMockEnv({ DB: db, CACHE: createMockKVNamespace() }), NOW, 0);
+    expect(res.written).toBe(18);
+    expect(sqls).toHaveLength(1);
+  });
+
   it('skips without touching D1 or KV when it would pass the internal cap', async () => {
     const { db, sqls } = dbWithRows(ROWS);
     const cache = createMockKVNamespace();
     const put = vi.spyOn(cache, 'put');
     const env = createMockEnv({ DB: db, CACHE: cache });
-    expect((await precomputeEventsCache(env, NOW, EVENTS_PRECOMPUTE_INTERNAL_CAP - 18)).skipped).toBe('budget');
+    // 2 D1 statements + 18 puts must fit under the cap.
+    expect((await precomputeEventsCache(env, NOW, EVENTS_PRECOMPUTE_INTERNAL_CAP - 19)).skipped).toBe('budget');
     expect(sqls).toHaveLength(0);
     expect(put).not.toHaveBeenCalled();
     // Exactly at the cap still runs.
-    expect((await precomputeEventsCache(env, NOW, EVENTS_PRECOMPUTE_INTERNAL_CAP - 19)).skipped).toBeNull();
+    expect((await precomputeEventsCache(env, NOW, EVENTS_PRECOMPUTE_INTERNAL_CAP - 20)).skipped).toBeNull();
   });
 
   it('counts failed puts and still writes the rest', async () => {
@@ -132,5 +209,31 @@ describe('precomputeEventsCache', () => {
   it('throws on a D1 error (the orchestrator catches it)', async () => {
     const db = { prepare: () => ({ all: async () => { throw new Error('D1 limit'); } }) } as unknown as D1Database;
     await expect(precomputeEventsCache(createMockEnv({ DB: db }), NOW, 0)).rejects.toThrow('D1 limit');
+  });
+});
+
+describe('pickLeadImages and old cached payloads', () => {
+  it('keeps the first valid candidate per event, re-checked against the approved hosts', () => {
+    const picked = pickLeadImages([
+      candidate({ event_id: 1, image_url: 'https://platform.theverge.com/a.svg' }), // SVG: skipped
+      candidate({ event_id: 1, image_url: 'http://platform.theverge.com/b.jpg' }), // not https: skipped
+      candidate({ event_id: 1, image_url: 'https://platform.theverge.com/c.jpg', image_credit: '  Photo \n by   Sam ' }),
+      candidate({ event_id: 1, image_url: 'https://platform.theverge.com/d.jpg' }), // later candidate is ignored
+      candidate({ event_id: 2, image_url: null }),
+      candidate({ event_id: 3, source: 'Unknown Source' }),
+    ]);
+    expect([...picked.keys()]).toEqual([1]);
+    expect(picked.get(1)).toEqual({ image_url: 'https://platform.theverge.com/c.jpg', image_credit: 'Photo by Sam', image_link: 'https://www.theverge.com/a' });
+  });
+
+  it('serves and filters a payload cached before the image fields existed', () => {
+    const old = selectEvents(ROWS, NOW, {});
+    expect(old.items[0]).not.toHaveProperty('image_url');
+    const filtered = filterEventsPayload(old, { severity: 'critical' }, 0);
+    expect(filtered.items.map((i) => i.id)).toEqual([8, 2, 4]);
+    expect(filtered.items[0]).not.toHaveProperty('image_url');
+    const withImages = attachLeadImages(old.items, new Map([[8, { image_url: VERGE, image_credit: null, image_link: null }]]));
+    const derived = filterEventsPayload({ ...old, items: withImages }, { severity: 'critical' }, 0);
+    expect(derived.items.map((i) => [i.id, i.image_url ?? null])).toEqual([[8, VERGE], [2, null], [4, null]]);
   });
 });

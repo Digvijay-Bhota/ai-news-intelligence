@@ -97,6 +97,48 @@ export const ACTIVE_EVENT_STATS_SQL = `
       GROUP BY e.id
     `;
 
+/** One article that stored an image, as read by EVENT_IMAGE_CANDIDATES_SQL (not yet checked against the allow-list). */
+export interface EventImageCandidateRow {
+  event_id: number;
+  image_url: string | null;
+  image_credit: string | null;
+  /** The article's own URL. */
+  link: string | null;
+  /** sources.name of the article, which selects the approved image hosts. */
+  source: string;
+}
+
+/** Candidates kept per event; the first one that still passes the allow-list is the lead image. */
+export const EVENT_IMAGE_CANDIDATES_PER_EVENT = 3;
+
+/**
+ * Image candidates of many events in ONE statement. ?1 is a JSON array of event ids read with
+ * json_each, so the number of events is not limited by D1's 100 bound parameters. Only articles
+ * that stored an image are read from the join (ingestion stores one only for sources with approved
+ * hosts); the best articles come first: highest relevance_score, then newest, then highest id.
+ */
+export const EVENT_IMAGE_CANDIDATES_SQL = `
+      SELECT event_id, image_url, image_credit, link, source FROM (
+        SELECT
+          ae.event_id AS event_id,
+          a.image_url AS image_url,
+          a.image_credit AS image_credit,
+          a.url AS link,
+          s.name AS source,
+          ROW_NUMBER() OVER (
+            PARTITION BY ae.event_id
+            ORDER BY ae.relevance_score DESC, a.published_at DESC, a.id DESC
+          ) AS rn
+        FROM article_events ae
+        JOIN articles_raw a ON a.id = ae.article_raw_id
+        JOIN sources s ON s.id = a.source_id
+        WHERE ae.event_id IN (SELECT value FROM json_each(?1))
+          AND a.image_url IS NOT NULL AND a.image_url != ''
+      )
+      WHERE rn <= ${EVENT_IMAGE_CANDIDATES_PER_EVENT}
+      ORDER BY event_id, rn
+    `;
+
 export class DbClient {
   private readonly db: D1Database;
 
@@ -294,7 +336,7 @@ export class DbClient {
       sort?: string;
     } = {}
   ): Promise<{
-    items: { hash: string; title: string; description: string | null; severity: string; started_at: number | null; article_count: number; last_published_at: number | null }[];
+    items: { id: number; hash: string; title: string; description: string | null; severity: string; started_at: number | null; article_count: number; last_published_at: number | null }[];
     summary: { total: number; developing: number; active: number; stale: number; }
   }> {
     const { freshness, severity, min_articles = 0, sort = 'priority' } = options;
@@ -391,7 +433,7 @@ export class DbClient {
     };
 
     return {
-      items: (itemsRes.results as { hash: string; title: string; description: string | null; severity: string; started_at: number | null; article_count: number; source_count?: number; first_published_at?: number | null; last_published_at: number | null }[]) ?? [],
+      items: (itemsRes.results as { id: number; hash: string; title: string; description: string | null; severity: string; started_at: number | null; article_count: number; source_count?: number; first_published_at?: number | null; last_published_at: number | null }[]) ?? [],
       summary
     };
   }
@@ -399,6 +441,18 @@ export class DbClient {
   /** Stats of every active event in one statement (see ACTIVE_EVENT_STATS_SQL). */
   async getActiveEventStats(): Promise<ActiveEventStatRow[]> {
     const res = await this.db.prepare(ACTIVE_EVENT_STATS_SQL).all<ActiveEventStatRow>();
+    return res.results ?? [];
+  }
+
+  /**
+   * Image candidates (best first, at most EVENT_IMAGE_CANDIDATES_PER_EVENT each) of the given
+   * events in one statement. No ids means no statement. The rows are not validated here: the
+   * allow-list is applied by utils/events-cache.ts (pickLeadImages).
+   */
+  async getEventImageCandidates(eventIds: readonly number[]): Promise<EventImageCandidateRow[]> {
+    const ids = [...new Set(eventIds.filter((id) => Number.isInteger(id)))];
+    if (ids.length === 0) return [];
+    const res = await this.db.prepare(EVENT_IMAGE_CANDIDATES_SQL).bind(JSON.stringify(ids)).all<EventImageCandidateRow>();
     return res.results ?? [];
   }
 

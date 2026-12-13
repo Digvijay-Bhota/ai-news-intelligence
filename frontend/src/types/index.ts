@@ -208,6 +208,11 @@ export interface EventSummary {
   category?: string | null;
   source_count?: number;
   first_published_at?: number | null;
+  /** Lead image of the event (its best article with an image from an approved host); null if none, absent in values cached before it existed. */
+  image_url?: string | null;
+  image_credit?: string | null;
+  /** The original article's URL, for linking the image to its source. */
+  image_link?: string | null;
   topics?: string[];
   sources?: string[];
   brief_version?: number;
