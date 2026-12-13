@@ -1752,4 +1752,133 @@ frontend -m "<reason>"` (E). The backend is untouched and no migration was appli
 - `ClaimComparisonCard.tsx` is imported by no page, so the edits to it in #92 have no effect; it is
   a candidate for removal.
 
+### 2026-12-13 — release of `48f996f4bca802328cf10375b0dc02edca1c1acc` (release 18)
+
+Released lead images on the events list: the backend change from PR #94 and the frontend change
+from PR #96, together with the release 17 record (#95). No migration, no D1 schema change. Workers
+CI and Frontend CI passed on the exact commit (push to `main`; build guard: 199 files). Deployed
+manually with Wrangler 3.114.17 from a clean, locked worktree pinned to the exact commit, with
+`npm ci` in `workers/` and `frontend/` and `npm run build` in `frontend/`. Times are UTC.
+
+**Source and pre-release state** (read-only unless noted):
+
+- Commit `48f996f4bca802328cf10375b0dc02edca1c1acc`. Merged to `main` since release 17
+  (`9b63b72`), in order:
+
+  | PR | Merge commit | Change |
+  |---|---|---|
+  | #95 | `e47c872` | Docs only: release 17 record |
+  | #94 | `28dc40c` | Backend only: each `/api/v1/events` item and each of the 18 precomputed shapes carries `image_url`, `image_credit` and `image_link` (the article URL): the event's best article that stored an image, re-checked against the approved hosts, or `null`. The precompute now uses 2 D1 statements (was 1); an error in the image statement leaves the images `null` and logs `events_lead_images_failed`. The fields are optional, so values cached before the change still serve |
+  | #96 | `48f996f` | Frontend only (12 files under `frontend/`): event cards and the Daily Briefing use the list item's image in the 16:9 frame (only an `https:` URL; otherwise, or when the image fails to load, the category tile). The lead card loads its image eagerly and shows `Image: <credit>` (when stored) and an "Original: <host> ↗" link; other cards are image only and lazy. The event page hero gets the event title as `alt` and shows `Image: <publisher>` when `image_credit` is null. `ClaimComparisonCard.tsx` (imported nowhere) is removed |
+
+- Merging: #95 was not behind `main` and was merged pinned to its approved head `0e4dfe9`. #94
+  was approved by AGY at `52be5e3`, but `main` requires an up-to-date branch and the merge was
+  refused. With the owner's approval its branch was updated through the API with
+  `expected_head_sha` (new head `dbfc867`, a merge of `main` at `e47c872`); the pull request's own
+  diff was identical to the one at `52be5e3` (667 lines, `index` lines ignored), both CIs passed
+  on `dbfc867`, and it was merged pinned to it. #96 was reviewed on its exact head `d59d5fd`
+  (`CC REVIEW`: approve, no blocking finding,
+  [comment](https://github.com/Digvijay-Bhota/ai-news-intelligence/pull/96#issuecomment-7680026425)),
+  was not behind, and was merged pinned to it. The squash commits have an empty body and no
+  `Co-Authored-By` trailer.
+- Review checks on #96 (all met): frontend only; image URLs go through `httpsImageUrl` (https
+  only); null, missing and omitted fields are handled; the frame stays `aspect-[16/9]`; `loading`
+  is eager only for the lead card and the hero; `onError` falls back to the tile; credit is shown
+  only when stored, except the hero's publisher fallback, which is the release 17 backlog item;
+  the original link has `rel="noopener noreferrer"`; `ClaimComparisonCard` has no importer.
+- Local validation at the #96 head: lint (0 errors, 1 existing `<img>` warning in
+  `SourceChip.tsx`), typecheck, unit tests 3 files / 36 tests, UI tests 4 files / 53 tests. The full
+  suites were not run; CI on the head and on the release commit stood in for them. The build ran on
+  the release commit (guard: 199 files, 0 leaks).
+- `frontend/` at the release commit is identical to the reviewed #96 head (empty diff). Since
+  `9b63b72`, `d1/`, every `wrangler.toml`, `package.json` and lockfile are unchanged, and only #94,
+  #95 and #96 touched `main`.
+- Targets checked: `frontend/wrangler.toml` names Worker `frontend` with `BACKEND_API` →
+  `ai-news-intelligence`; `workers/wrangler.toml` has D1 `f174571c-041a-47aa-b59b-78e67b8fe176`
+  and no `[env.*]`. `wrangler deploy --dry-run` listed only KV `CACHE`, D1 `DB` and the same 15
+  `[vars]`. Secrets by name: `HMAC_SECRET` (frontend), `GEMINI_API_KEY` and `HMAC_SECRET`
+  (backend).
+- Before deploy, backend served `22d3d6cb-499e-4bf3-a1e9-eb7fdc49acfa` and frontend
+  `62c335eb-2456-4e8e-9af0-d831ff7341b9`, each at 100%. These are the rollback targets.
+- Baseline: backend `GET /api/v1/health` healthy. Pipeline jobs `5911` to `5913` completed, each
+  with `events_cache` 18 written, 0 failed, and 58, 57 and 159 `d1_queries`. The default `/events`
+  shape (old KV values) had 50 items and none with `image_url`.
+- D1 recovery bookmark captured at 2026-12-13T20:47:20Z, before the deploy (no D1 change was
+  planned): `00000c1f-00000018-00005140-9eb4c7f41547587870d139154ba7329c` (not restored).
+- Timing: both deploys ran inside the minute 40 to 50 window, 12 minutes before the 21:00 cron.
+
+**Deployment**:
+
+| Step | Time (UTC) | Before | After |
+|---|---|---|---|
+| Backend deploy (`wrangler deploy`, no `--env`) | 20:47:38 to 20:47:51 | `22d3d6cb-499e-4bf3-a1e9-eb7fdc49acfa` | `7fdb5ada-7382-4044-8998-a2d68c77cf3d` (100%) |
+| Frontend deploy | 20:48:10 to 20:48:33 | `62c335eb-2456-4e8e-9af0-d831ff7341b9` | `baec1919-0986-4858-9938-0ae7f30a5806` (100%) |
+
+**Verification after deployment** (GET requests only; the browser run blocked every non-GET request
+and none was sent):
+
+- `wrangler deployments list`: both versions above at 100%. Before the cron: backend
+  `/api/v1/health` and `/api/v1/events?limit=50` returned HTTP 200, and `/`, `/events`, `/topics`
+  and `/suggest` returned HTTP 200, all with **no `Set-Cookie`**.
+- **Cron job `5914`** (the first after the deploy, 21:00:07Z to 21:00:24Z): `completed`, no
+  `error_message`, `failed_stage: null`, `events_cache` **18 shapes, 18 written, 0 failed, not
+  skipped**, `d1_queries` 58. A `wrangler tail` from 20:59:30 captured this one invocation: script
+  version `7fdb5ada`, outcome `ok`, 0 exceptions, and only the info logs `pipeline_d1_queries` and
+  `pipeline_subrequests`: no warning, **no `events_lead_images_failed`**. `/api/v1/health` then
+  returned HTTP 200 / healthy (5 of 6 sources healthy, 1 breaker open, as before).
+- `d1_queries`: the previous run `5913` had 159 (a busy 63 s run), so "previous run plus 1" does
+  not apply literally. Against the last quiet runs it is 58 against 57 (`5912`) and 58 (`5911`),
+  consistent with one extra statement per run but too close to prove it; the 2 statements are
+  asserted by the tests in #94.
+- Default `/api/v1/events` shape after the cron: HTTP 200, **32,229 bytes**, 50 items, **24 with
+  `image_url`** (The Verge 10, The Next Web 7, The Decoder 6, SiliconANGLE 1): every URL is https
+  and on its source's allow-listed host. All 50 items carry the three keys; `image_link` is set on
+  the 24, `image_credit` on none.
+- Browser check (Chromium, light and dark at 390 and 1280 px) of `/`, `/events`, `/topics`,
+  `/suggest` and the event page `34acccd1…` ("Rollout of GPT-6.3 Astra"): **20 of 20** with no
+  console errors, page errors, failed requests or HTTP errors, no horizontal overflow, and no
+  broken image. The first run passed 16 of 20: the four failures were the event page, where my
+  script counted the Google favicon from `SourceChip` (16 px, unchanged, `www.google.com`) as a
+  story image. The script now leaves favicons out; the event page was re-run and passed 4 of 4.
+- Images: every story image loaded (`naturalWidth > 0`) from an allow-listed host: 21 of 21 on `/`
+  and 24 of 24 on `/events` (with 26 tiles, 50 cards in all, matching the 24 items with an
+  `image_url`). Only the lead card is eager. On `/` the lead event (`3523f235…`) has no image in the
+  list, so its card shows the category tile at both widths and in both schemes; the eager lead
+  image on `/` was seen once before the cron (1280, light): a lead card showing an image from
+  `images.siliconangle.com`, loaded, `loading="eager"`. `/events` has no lead card, so all 24 of
+  its images are lazy.
+- **Images requested on `/events`**: 4 at 390 px and 6 at 1280 px on load, 22 after scrolling the
+  whole list (24 `<img>` in the page).
+- Layout shift (every page, before and after scrolling): at most 0.093 (`/events` at 390 px, the
+  same before and after scrolling), 0.091 on `/topics` at 1280 px (no images on that page), 0.02
+  at most on the event page and 0.001 at most on `/`.
+- Event page hero: loaded from `platform.theverge.com`, `loading="eager"`, `alt` equal to the
+  event title, `Image: The Verge` (the publisher fallback, since `image_credit` is null) and an
+  "Original: www.theverge.com ↗" link 44px tall, `target="_blank"`, `rel="noopener noreferrer"`.
+- Verification read about 6 D1 rows directly plus the health reads, and wrote nothing.
+- No D1 Time Travel restore or rollback was required.
+
+**Rollback** (not needed): the frontend first, then the backend (E):
+`npx wrangler rollback 62c335eb-2456-4e8e-9af0-d831ff7341b9 --name frontend -m "<reason>"` and
+`npx wrangler rollback 22d3d6cb-499e-4bf3-a1e9-eb7fdc49acfa --name ai-news-intelligence -m
+"<reason>"`. The frontend treats the three fields as optional, so it works with either backend.
+KV values written by the 21:00 cron keep the fields until the next cron on the old code rewrites
+them. No migration was applied.
+
+**Backlog** (none blocks the release):
+
+- `image_credit` is null on all 24 image-bearing list items (checked 2026-12-13 21:04Z), so lead
+  cards show only the "Original: <host>" link; only the event page hero has a credit line, from
+  the publisher fallback. Closed from the release 17 backlog: the publisher credit fallback, the
+  descriptive hero `alt`, and the removal of `ClaimComparisonCard.tsx`. Still open: a per-image
+  `referrerPolicy`.
+- When a lead card's image fails to load, its caption disappears with it: a one-line shift, only
+  in that error path. Non-lead Daily Briefing cards no longer show the credit or original link
+  (intended).
+- Layout shift on `/events` at 390 px (0.093) and `/topics` at 1280 px (0.091) is under the 0.1
+  limit but close, and `/topics` has no images, so it does not come from this release. Its cause
+  was not investigated.
+- The home lead card shows the tile whenever its event has no image in the list; today's lead is
+  such an event. The lead's image appears only when the event's best article stored one.
+
 Record each future release here in the same form.
