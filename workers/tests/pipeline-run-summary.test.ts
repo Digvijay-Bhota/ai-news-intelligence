@@ -185,6 +185,46 @@ describe('Pipeline-run summary (local D1)', () => {
     expect(row.status).toBe('completed');
     expect(row.error_message).toBeNull();
     expect(summary.events_cache).toEqual({ shapes: 18, written: 0, failed: 18, skipped: null });
+    // Nothing was listed in the first run's empty database, so no reaction counts were attempted.
+    expect(summary.reaction_counts).toEqual({ stories: 0, posts: 0, written: false, truncated: false, skipped: 'no_events' });
+  });
+
+  it('writes the reaction counts of the listed events to one KV key (1 D1 statement, 1 put), and a failure there never fails the run', async () => {
+    serveFeeds({});
+    await DB.prepare("INSERT INTO events (id, event_hash, title, severity, started_at) VALUES (9001, 'rx-listed', 'Reacted story', 'medium', 1)").run();
+    await DB.prepare("INSERT OR IGNORE INTO users (id) VALUES ('rx-u1'), ('rx-u2')").run();
+    await DB.prepare(
+      "INSERT INTO reactions (target_type, target_id, user_id, reaction) VALUES ('story', 'rx-listed', 'rx-u1', 'insightful'), ('story', 'rx-listed', 'rx-u2', 'insightful'), ('story', 'rx-not-listed', 'rx-u1', 'important')"
+    ).run();
+    try {
+      const cache = createMockKVNamespace();
+      const realPut = cache.put.bind(cache) as (...args: unknown[]) => Promise<void>;
+      const put = vi.spyOn(cache, 'put');
+      await runPipeline(createMockEnv({ DB, CACHE: cache }));
+      // 18 events views + 1 reaction counts key.
+      expect(put).toHaveBeenCalledTimes(19);
+      let { row, summary } = await latestRun();
+      expect(row.status).toBe('completed');
+      expect(summary.reaction_counts).toEqual({ stories: 1, posts: 0, written: true, truncated: false, skipped: null });
+      expect(summary.subrequests.kv).toBeGreaterThanOrEqual(19);
+      const stored = JSON.parse((await cache.get('reaction_counts:v1'))!);
+      expect(stored.counts).toEqual({ 'story:rx-listed': { insightful: 2 } });
+
+      put.mockImplementation((async (key: string, ...rest: unknown[]) => {
+        if (key === 'reaction_counts:v1') throw new Error('KV put limit exceeded');
+        return realPut(key, ...rest);
+      }) as any);
+      await runPipeline(createMockEnv({ DB, CACHE: cache }));
+      ({ row, summary } = await latestRun());
+      expect(row.status).toBe('completed');
+      expect(row.error_message).toBeNull();
+      expect(summary.events_cache).toEqual({ shapes: 18, written: 18, failed: 0, skipped: null });
+      expect(summary.reaction_counts).toBeNull();
+    } finally {
+      await DB.prepare('DELETE FROM reactions').run();
+      await DB.prepare("DELETE FROM users WHERE id IN ('rx-u1', 'rx-u2')").run();
+      await DB.prepare('DELETE FROM events WHERE id = 9001').run();
+    }
   });
 
   it('a quiet feed is a successful fetch with parsed > 0 and inserted = 0, not a failure', async () => {

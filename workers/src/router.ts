@@ -1599,6 +1599,38 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
       }
     }
 
+    // --- Reactions on stories and community posts ---
+    if (path === '/api/v1/reactions' && (request.method === 'PUT' || request.method === 'DELETE')) {
+      const auth = await authenticate(request, env, false);
+      requireAuthenticatedUser(auth);
+      const comm = await import('./community');
+      const reactions = await import('./community-reactions');
+      // Own D1-backed per-client limit (60 writes an hour, PUT and DELETE together).
+      const rateInfo = await comm.applyCommunityWriteLimit(request, env, 'reaction');
+      response = request.method === 'PUT'
+        ? await reactions.handleSetReaction(request, env, auth)
+        : await reactions.handleRemoveReaction(request, env, auth);
+      return applyCors(request, response, env, rateLimitHeaders(rateInfo));
+    }
+
+    if (path === '/api/v1/reactions/mine' && request.method === 'GET') {
+      const auth = await authenticate(request, env, false);
+      requireAuthenticatedUser(auth);
+      // In-memory limiter (like /api/v1/feed): the read is at most 50 primary-key lookups.
+      const rateInfo = applyPublicReadRateLimit(request, '/api/v1/reactions/mine', env);
+      const reactions = await import('./community-reactions');
+      response = await reactions.handleGetMyReactions(request, env, auth);
+      return applyCors(request, response, env, rateLimitHeaders(rateInfo));
+    }
+
+    if (path === '/api/v1/reactions/counts' && request.method === 'GET') {
+      // No auth, no D1: in-memory limiter, counts from KV only.
+      const rateInfo = applyPublicReadRateLimit(request, '/api/v1/reactions/counts', env);
+      const reactions = await import('./community-reactions');
+      response = await reactions.handleGetReactionCounts(request, env);
+      return applyCors(request, response, env, rateLimitHeaders(rateInfo));
+    }
+
     const apiBriefMatch = path.match(/^\/api\/v1\/events\/([a-zA-Z0-9_-]+)\/brief$/);
     if (apiBriefMatch && request.method === 'POST') {
       const auth = await authenticateInternal(request, env);
