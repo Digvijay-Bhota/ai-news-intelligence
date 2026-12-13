@@ -25,7 +25,7 @@ import type {
   ChangeSummary, NarrativeDelta, NarrativeDeltaMetadata, ClaimComparison, ClaimComparisonMetadata,
   FollowTargetType
 } from './types';
-import { NotFoundError, BadRequestError, ForbiddenError, PayloadTooLargeError } from './utils/errors';
+import { NotFoundError, BadRequestError, ForbiddenError, PayloadTooLargeError, WriteRateLimitError } from './utils/errors';
 import { authenticate, authenticateInternal, requireScopes, requireAuthenticatedUser, AuthContext } from './middleware/auth';
 import { applyPublicRateLimit, applyPublicReadRateLimit, applyInternalRateLimit, applyClientRateLimit, rateLimitHeaders } from './middleware/rate-limit';
 import { applyCors, handleCorsPreflight } from './middleware/cors';
@@ -1523,7 +1523,7 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
         if (request.method === 'POST') {
           const auth = await authenticate(request, env, false);
           requireAuthenticatedUser(auth);
-          const rateInfo = await applyPublicRateLimit(request, '/api/v1/events/:hash/community', env);
+          const rateInfo = await comm.applyCommunityWriteLimit(request, env, 'post');
           response = await comm.handleCreateCommunityPost(request, env, auth, evtCommMatch[1]);
           return applyCors(request, response, env, rateLimitHeaders(rateInfo));
         }
@@ -1539,7 +1539,7 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
         if (request.method === 'POST') {
           const auth = await authenticate(request, env, false);
           requireAuthenticatedUser(auth);
-          const rateInfo = await applyPublicRateLimit(request, '/api/v1/community/posts/:postId/replies', env);
+          const rateInfo = await comm.applyCommunityWriteLimit(request, env, 'reply');
           response = await comm.handleCreateCommunityReply(request, env, auth, postRepliesMatch[1]);
           return applyCors(request, response, env, rateLimitHeaders(rateInfo));
         }
@@ -1568,14 +1568,14 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
         if (request.method === 'PUT') {
           const auth = await authenticate(request, env, false);
           requireAuthenticatedUser(auth);
-          const rateInfo = await applyPublicRateLimit(request, '/api/v1/community/posts/:postId/vote', env);
+          const rateInfo = await comm.applyCommunityWriteLimit(request, env, 'vote');
           response = await comm.handleVoteCommunityPost(request, env, auth, postVoteMatch[1], false);
           return applyCors(request, response, env, rateLimitHeaders(rateInfo));
         }
         if (request.method === 'DELETE') {
           const auth = await authenticate(request, env, false);
           requireAuthenticatedUser(auth);
-          const rateInfo = await applyPublicRateLimit(request, '/api/v1/community/posts/:postId/vote', env);
+          const rateInfo = await comm.applyCommunityWriteLimit(request, env, 'vote');
           response = await comm.handleVoteCommunityPost(request, env, auth, postVoteMatch[1], true);
           return applyCors(request, response, env, rateLimitHeaders(rateInfo));
         }
@@ -1585,7 +1585,7 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
       if (postReportMatch && request.method === 'POST') {
         const auth = await authenticate(request, env, false);
         requireAuthenticatedUser(auth);
-        const rateInfo = await applyPublicRateLimit(request, '/api/v1/community/posts/:postId/report', env);
+        const rateInfo = await comm.applyCommunityWriteLimit(request, env, 'report');
         response = await comm.handleReportCommunityPost(request, env, auth, postReportMatch[1]);
         return applyCors(request, response, env, rateLimitHeaders(rateInfo));
       }
@@ -1613,7 +1613,11 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
     console.error('Unhandled API Error:', err);
     const status = err instanceof Error && 'status' in err ? (err as { status: number }).status : 500;
     const message = (err instanceof Error && status !== 500) ? err.message : 'Internal Server Error';
-    const response = error(message, status);
+    const response = error(
+      message,
+      status,
+      err instanceof WriteRateLimitError ? { 'Retry-After': String(err.retryAfter) } : undefined
+    );
     return applyCors(request, response, env);
   }
 }

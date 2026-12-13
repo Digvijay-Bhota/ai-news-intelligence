@@ -44,6 +44,14 @@ export class RateLimitError extends ApiError {
   }
 }
 
+/** 429 for a community write limit; the router adds a Retry-After header for this class only. */
+export class WriteRateLimitError extends RateLimitError {
+  constructor(message: string, retryAfter: number) {
+    super(message, retryAfter);
+    this.name = 'WriteRateLimitError';
+  }
+}
+
 export class BadRequestError extends ApiError {
   constructor(message = 'Bad Request') {
     super(400, message, 'BAD_REQUEST');
