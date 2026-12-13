@@ -1,6 +1,15 @@
 'use client';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { CommunityPulse } from './CommunityPulse';
+import { ReactionRow } from './ReactionRow';
+import {
+  applyOptimisticReaction,
+  fetchReactionBatch,
+  reactionTargetKey,
+  submitReactionChange,
+  type ReactionCountsMap,
+  type ReactionId,
+} from '../lib/reactions';
 import type { PublicCommunityPost } from '../types';
 
 
@@ -16,6 +25,21 @@ export function CommunityDiscussion({ eventHash }: { eventHash: string }) {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [replies, setReplies] = useState<Record<string, PublicCommunityPost[]>>({});
   const [expandedReplies, setExpandedReplies] = useState<Record<string, boolean>>({});
+  const [reactionCounts, setReactionCounts] = useState<Record<string, ReactionCountsMap>>({});
+  const [myReactions, setMyReactions] = useState<Record<string, ReactionId | null>>({});
+  const [reactionPending, setReactionPending] = useState<Record<string, boolean>>({});
+  const [reactionErrors, setReactionErrors] = useState<Record<string, string | null>>({});
+  const loadedReactionTargets = useRef<Set<string>>(new Set());
+  const [trackedHash, setTrackedHash] = useState(eventHash);
+  const postsEventHash = useRef<string>(eventHash);
+
+  if (trackedHash !== eventHash) {
+    setTrackedHash(eventHash);
+    setReactionCounts({});
+    setMyReactions({});
+    setReactionPending({});
+    setReactionErrors({});
+  }
 
   // Each post-list request takes the next id, and only the latest one may
   // update the list, cursor, error or loading state: a slower earlier request
@@ -40,6 +64,7 @@ export function CommunityDiscussion({ eventHash }: { eventHash: string }) {
       .then((data: { success: boolean; data: { items?: PublicCommunityPost[]; next_cursor?: string | null } }) => {
         if (!isLatest() || !data.success) return;
         const items = data.data.items || [];
+        postsEventHash.current = eventHash;
         setPosts(prev => (cursor ? [...prev, ...items] : items));
         setNextCursor(data.data.next_cursor || null);
       })
@@ -58,6 +83,78 @@ export function CommunityDiscussion({ eventHash }: { eventHash: string }) {
   const fetchPosts = (cursor?: string) => {
     setPostsPending(true);
     return loadPosts(cursor);
+  };
+
+  useEffect(() => {
+    loadedReactionTargets.current.clear();
+  }, [eventHash]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (postsEventHash.current !== eventHash) return;
+    const allItems = [...posts, ...Object.values(replies).flat()];
+    const pendingTargets: string[] = [];
+    for (const item of allItems) {
+      const key = reactionTargetKey('post', item.id);
+      if (!loadedReactionTargets.current.has(key)) {
+        loadedReactionTargets.current.add(key);
+        pendingTargets.push(key);
+      }
+    }
+    if (pendingTargets.length === 0) return;
+
+    fetchReactionBatch(pendingTargets)
+      .then((batch) => {
+        if (cancelled) return;
+        setReactionCounts((prev) => {
+          const next = { ...prev };
+          for (const key of pendingTargets) {
+            const mine = batch.mine[key] ?? null;
+            const counts: ReactionCountsMap = { ...(batch.counts[key] ?? {}) };
+            if (mine && (counts[mine] ?? 0) === 0) counts[mine] = 1;
+            next[key] = counts;
+          }
+          return next;
+        });
+        setMyReactions((prev) => {
+          const next = { ...prev };
+          for (const key of pendingTargets) {
+            if (!(key in next)) next[key] = batch.mine[key] ?? null;
+          }
+          return next;
+        });
+      })
+      .catch(() => {
+        // Initial reaction fetch stays silent on failure.
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [eventHash, posts, replies]);
+
+  const handlePostReaction = async (postId: string, clicked: ReactionId) => {
+    const key = reactionTargetKey('post', postId);
+    if (reactionPending[key]) return;
+    const prevCounts = reactionCounts[key] ?? {};
+    const prevActive = myReactions[key] ?? null;
+    const optimistic = applyOptimisticReaction(prevCounts, prevActive, clicked);
+
+    setReactionCounts((prev) => ({ ...prev, [key]: optimistic.counts }));
+    setMyReactions((prev) => ({ ...prev, [key]: optimistic.active }));
+    setReactionErrors((prev) => ({ ...prev, [key]: null }));
+    setReactionPending((prev) => ({ ...prev, [key]: true }));
+
+    try {
+      const result = await submitReactionChange('post', postId, prevActive, clicked);
+      if (!result.ok) {
+        setReactionCounts((prev) => ({ ...prev, [key]: prevCounts }));
+        setMyReactions((prev) => ({ ...prev, [key]: prevActive }));
+        setReactionErrors((prev) => ({ ...prev, [key]: result.errorMessage }));
+      }
+    } finally {
+      setReactionPending((prev) => ({ ...prev, [key]: false }));
+    }
   };
 
   useEffect(() => {
@@ -245,7 +342,7 @@ export function CommunityDiscussion({ eventHash }: { eventHash: string }) {
               <p className="whitespace-pre-wrap text-charcoal mb-3">{post.body}</p>
             )}
             
-            <div className="flex space-x-4 text-sm">
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
               <button 
                 className="text-slate hover:text-accent rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 onClick={() => handleVote(post.id, false)}
@@ -286,6 +383,15 @@ export function CommunityDiscussion({ eventHash }: { eventHash: string }) {
                 Report
               </button>
             </div>
+            <ReactionRow
+              compact
+              targetType="post"
+              counts={reactionCounts[reactionTargetKey('post', post.id)]}
+              active={myReactions[reactionTargetKey('post', post.id)] ?? null}
+              pending={Boolean(reactionPending[reactionTargetKey('post', post.id)])}
+              error={reactionErrors[reactionTargetKey('post', post.id)]}
+              onReact={(reaction) => handlePostReaction(post.id, reaction)}
+            />
             
             {replyingId === post.id && (
               <div className="mt-3 ml-4 border-l-2 border-divider pl-4">
@@ -330,6 +436,15 @@ export function CommunityDiscussion({ eventHash }: { eventHash: string }) {
                         Delete
                       </button>
                     </div>
+                    <ReactionRow
+                      compact
+                      targetType="post"
+                      counts={reactionCounts[reactionTargetKey('post', reply.id)]}
+                      active={myReactions[reactionTargetKey('post', reply.id)] ?? null}
+                      pending={Boolean(reactionPending[reactionTargetKey('post', reply.id)])}
+                      error={reactionErrors[reactionTargetKey('post', reply.id)]}
+                      onReact={(reaction) => handlePostReaction(reply.id, reaction)}
+                    />
                   </div>
                 ))}
               </div>
