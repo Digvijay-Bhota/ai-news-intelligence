@@ -1099,8 +1099,7 @@ Backend first, checked, then frontend. No `--env`. Rollback targets: backend
   `platform.theverge.com`, and 12 placeholder tiles; event cards always show the placeholder (the
   API has no event category or image). Theme toggle on `/about`: Dark applied and stored, still
   applied before hydration after a reload, Light stored as `light`, Auto cleared the stored value
-  and followed the device. Screenshots: `/mnt/devdata/ai-news-intelligence-release-10-evidence/`
-  (local, not in Git).
+  and followed the device. Screenshots were kept on the operator's machine, not in Git.
 - First run on the new backend, job `5890` (21:00:07 to 21:00:35, 28 s): `completed`, no failed
   stage, 9 external subrequests (budget 40), 88 D1 queries, 4 KV; 1 article inserted (SiliconANGLE),
   processed 1 of 1, 5 events checked, 1 brief generated. That article has `image_url` on
