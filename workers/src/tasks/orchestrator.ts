@@ -15,7 +15,8 @@ import { generateAndSaveNarrativeDelta } from './narrative-delta-generator';
 import { generateAndSaveClaimComparisons } from './claim-comparison-generator';
 import { generateCommunitySignalsForEvent } from './community-signal-generator';
 import { GeminiDeferredError, MAX_ATTEMPTS_PER_TASK } from './model-router';
-import { createD1QueryCounter, runWithD1QueryCounter, type D1QueryCounter } from '../db/query-counter';
+import { countedD1, createD1QueryCounter, runWithD1QueryCounter, type D1QueryCounter } from '../db/query-counter';
+import { pruneRateLimitLogs } from '../utils/rate-limiter';
 import {
   countedKv,
   createRunBudget,
@@ -554,6 +555,16 @@ async function runPipelineCounted(env: Env, counter: D1QueryCounter, budget: Run
     summary.failed_stage = stage;
   } finally {
     summary.completed_at = Math.floor(Date.now() / 1000);
+    // Housekeeping: bounded rate_limit_logs prune (1 counted statement). Never fails the run.
+    try {
+      await pruneRateLimitLogs(countedD1(env.DB), env, summary.completed_at);
+    } catch (pruneError) {
+      try {
+        console.warn(JSON.stringify({ event: 'rate_limit_prune_failed', error: errorText(pruneError) }));
+      } catch {
+        // logging must never affect the run
+      }
+    }
     summary.d1_queries = counter.active ? counter.queries : null;
     summary.subrequests = budget.active
       ? {
