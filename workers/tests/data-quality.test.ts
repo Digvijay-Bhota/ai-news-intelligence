@@ -21,6 +21,7 @@ import { buildSignedRequest } from '../src/utils/hmac';
 import { capSeverity, cappedSeveritySql } from '../src/utils/severity';
 import { CATEGORIES, CATEGORY_TOPICS, categoryForTopics, eventCategory, topicCategory, topicKey } from '../src/utils/categories';
 import { relevanceDropReason } from '../src/utils/relevance';
+import { precomputeEventsCache } from '../src/utils/events-cache';
 import { createMockEnv, TEST_SECRET } from './setup';
 import type { Env } from '../src/types';
 
@@ -225,6 +226,9 @@ describe('API and pipeline (local D1)', () => {
     await event('multi-medium', 'medium', [a, b], NOW - 40 * 3600);
     await event('multi-high', 'high', [a, b], NOW - 44 * 3600);
     await event('single-low', 'low', [b], NOW - 30 * 3600);
+
+    // Public events are served from KV; the hourly run fills it.
+    expect((await precomputeEventsCache(env, Math.floor(Date.now() / 1000), 0)).failed).toBe(0);
 
     const list = await get('/api/v1/events', env);
     expect(list.items.map((e: any) => [e.hash, e.severity])).toEqual([
