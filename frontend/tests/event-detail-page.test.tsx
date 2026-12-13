@@ -99,4 +99,72 @@ describe('Event detail page — stored brief', () => {
     expect(req.method).toBe('GET');
     expect(new URL(req.url).pathname).toBe('/api/v1/events/e1');
   });
+
+  it('renders first valid https article image with credit and original link, else category placeholder', async () => {
+    const withImage = detail('e1', {}, { category: 'science' });
+    withImage.data.articles = [
+      { ...withImage.data.articles[0], image_url: 'http://bad.example/a.jpg', image_credit: 'Skip' },
+      {
+        ...withImage.data.articles[1],
+        source: 'The Verge',
+        url: 'https://www.theverge.com/ibm-story',
+        image_url: 'https://platform.theverge.com/uploads/ibm.jpg',
+        image_credit: 'Verge Staff',
+      },
+    ];
+    const { container, unmount } = await renderPage(withImage);
+    expect(container.querySelector('img[src="https://platform.theverge.com/uploads/ibm.jpg"]')).toBeInTheDocument();
+    expect(screen.getByTestId('event-hero-credit')).toHaveTextContent('Image: Verge Staff');
+    expect(screen.getByRole('link', { name: 'Original article at The Verge' })).toHaveAttribute('href', 'https://www.theverge.com/ibm-story');
+    unmount();
+
+    const withoutImage = detail('e2', {}, { category: 'security' });
+    await renderPage(withoutImage);
+    const placeholder = screen.getByTestId('event-hero-placeholder');
+    expect(placeholder).toHaveAttribute('data-category', 'security');
+    expect(placeholder).toHaveTextContent('Security');
+  });
+
+  it('removes the stale Community insights placeholder box above CommunityDiscussion', async () => {
+    await renderPage(detail('e1'));
+    expect(screen.queryByText(/Community insights and discussion threads will appear here/i)).not.toBeInTheDocument();
+  });
+
+  it('resolves SOURCE #<id> labels from loaded articles and gates Consensus on 2+ sources', async () => {
+    const multiSource = detail('e1');
+    multiSource.data.articles[0].source = 'Reuters';
+    multiSource.data.claim_comparisons = [
+      {
+        claim: 'Multi-source agreement.',
+        status: 'consensus',
+        sources: [{ source_id: 99, source_name: 'SOURCE #99', position: 'Confirmed.', article_ids: [multiSource.data.articles[0].id] }],
+      },
+    ];
+    const { unmount } = await renderPage(multiSource);
+    expect(screen.getByText('Consensus')).toBeInTheDocument();
+    const perspectives = screen.getByRole('heading', { name: 'Source Perspectives' }).closest('section')!;
+    expect(within(perspectives).getByText('Reuters')).toBeInTheDocument();
+    expect(within(perspectives).queryByText('SOURCE #99')).not.toBeInTheDocument();
+    expect(backendFetch).toHaveBeenCalledTimes(1);
+    unmount();
+
+    const singleSource = detail('e1');
+    singleSource.data.coverage.total_sources = 1;
+    singleSource.data.coverage.total_articles = 1;
+    singleSource.data.articles = [{ ...singleSource.data.articles[0], source: 'The Decoder' }];
+    singleSource.data.claim_comparisons = [
+      {
+        claim: 'Single outlet report.',
+        status: 'consensus',
+        sources: [{ source_id: 12, source_name: 'Source #12', position: 'Reported.', article_ids: [singleSource.data.articles[0].id] }],
+      },
+    ];
+    await renderPage(singleSource);
+    expect(screen.queryByText('Consensus')).not.toBeInTheDocument();
+    expect(screen.getByText('Single-source')).toBeInTheDocument();
+    expect(screen.getByText('1 article')).toBeInTheDocument();
+    expect(screen.getByText('1 source')).toBeInTheDocument();
+    expect(screen.getAllByText('The Decoder').length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText('Source #12')).not.toBeInTheDocument();
+  });
 });

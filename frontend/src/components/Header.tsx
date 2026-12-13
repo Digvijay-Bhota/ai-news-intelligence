@@ -25,7 +25,7 @@ export function Header() {
           {/* Wordmark */}
           <Link
             href="/"
-            className="font-serif font-bold text-ink text-xl tracking-tight shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
+            className="inline-flex min-h-[44px] items-center font-serif font-bold text-ink text-xl tracking-tight shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
             aria-label="AI News Intelligence — Home"
           >
             Intelligence
@@ -37,9 +37,9 @@ export function Header() {
               <Link
                 key={link.href}
                 href={link.href}
-                className={`font-sans text-[13px] font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded ${
+                className={`inline-flex min-h-[44px] items-center font-sans text-[13px] font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded ${
                   pathname === link.href
-                    ? 'text-ink border-b-2 border-ink pb-0.5'
+                    ? 'text-ink border-b-2 border-ink'
                     : 'text-slate hover:text-charcoal'
                 }`}
                 aria-current={pathname === link.href ? 'page' : undefined}
@@ -80,7 +80,7 @@ export function Header() {
               key={link.href}
               href={link.href}
               onClick={() => setMenuOpen(false)}
-              className={`block px-6 py-3 font-sans text-sm font-medium border-l-2 transition-colors focus-visible:outline-none focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-accent ${
+              className={`flex min-h-[44px] items-center px-6 py-3 font-sans text-sm font-medium border-l-2 transition-colors focus-visible:outline-none focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-accent ${
                 pathname === link.href
                   ? 'border-ink text-ink bg-paper'
                   : 'border-transparent text-slate hover:text-charcoal hover:bg-paper'

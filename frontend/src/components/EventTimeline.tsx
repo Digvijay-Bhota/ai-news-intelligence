@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo } from 'react';
 import type { Article } from '../types';
+import { plural } from '../lib/utils';
 import { ArticleCard } from './ArticleCard';
 import { ClockIcon } from './icons';
 
@@ -128,7 +129,7 @@ export function EventTimeline({ articles, totalArticles }: EventTimelineProps) {
             Story Timeline
           </span>
           <span className="text-xs text-accent font-mono font-bold">
-            ({displayedArticles.length} {displayedArticles.length === 1 ? 'event report' : 'event reports'})
+            ({plural(displayedArticles.length, 'event report')})
           </span>
         </div>
 

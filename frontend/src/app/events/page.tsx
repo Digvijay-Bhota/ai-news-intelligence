@@ -204,7 +204,7 @@ function EventsDashboardInner() {
             id="freshness-select"
             value={currentFreshness}
             onChange={(e) => setFilter('freshness', e.target.value)}
-            className="block w-full sm:w-36 rounded-md border border-border bg-surface text-ink shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent text-sm py-1.5 px-2.5"
+            className="block w-full sm:w-36 rounded-md border border-border bg-surface text-ink shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent text-base sm:text-sm py-1.5 px-2.5"
           >
             <option value="">All Statuses</option>
             <option value="developing">Developing</option>
@@ -219,7 +219,7 @@ function EventsDashboardInner() {
             id="severity-select"
             value={currentSeverity}
             onChange={(e) => setFilter('severity', e.target.value)}
-            className="block w-full sm:w-36 rounded-md border border-border bg-surface text-ink shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent text-sm py-1.5 px-2.5"
+            className="block w-full sm:w-36 rounded-md border border-border bg-surface text-ink shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent text-base sm:text-sm py-1.5 px-2.5"
           >
             <option value="">All Severities</option>
             <option value="critical">Critical</option>
@@ -240,7 +240,7 @@ function EventsDashboardInner() {
             value={currentMinArticles}
             onChange={(e) => setFilter('min_articles', e.target.value)}
             placeholder="0"
-            className="block w-full sm:w-28 rounded-md border border-border bg-surface text-ink placeholder:text-muted shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent text-sm py-1.5 px-2.5"
+            className="block w-full sm:w-28 rounded-md border border-border bg-surface text-ink placeholder:text-muted shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent text-base sm:text-sm py-1.5 px-2.5"
           />
         </div>
 
@@ -250,7 +250,7 @@ function EventsDashboardInner() {
             id="sort-select"
             value={currentSort}
             onChange={(e) => setFilter('sort', e.target.value)}
-            className="block w-full sm:w-36 rounded-md border border-border bg-surface text-ink shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent text-sm py-1.5 px-2.5"
+            className="block w-full sm:w-36 rounded-md border border-border bg-surface text-ink shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent text-base sm:text-sm py-1.5 px-2.5"
           >
             <option value="priority">Priority Score</option>
             <option value="recent">Latest Report</option>

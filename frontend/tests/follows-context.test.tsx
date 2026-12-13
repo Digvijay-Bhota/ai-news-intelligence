@@ -63,4 +63,17 @@ describe('FollowsProvider', () => {
     expect(screen.getByRole('button', { name: 'Follow agents' })).toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem(CACHE_KEY)!)).toEqual([{ target_type: 'topic', target_id: 'robotics' }]);
   });
+
+  it('uses targetName for FollowButton accessible label instead of exposing event hash id', () => {
+    localStorage.clear();
+    render(
+      <FollowsProvider>
+        <FollowButton targetType="event" targetId="abc123def456" targetName="OpenAI ships GPT-6" />
+        <FollowButton targetType="event" targetId="deadbeef0000" compact />
+      </FollowsProvider>
+    );
+    expect(screen.getByRole('button', { name: 'Follow OpenAI ships GPT-6' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /abc123def456/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /deadbeef0000/ })).not.toBeInTheDocument();
+  });
 });

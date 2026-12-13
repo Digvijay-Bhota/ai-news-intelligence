@@ -1,88 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import Link from 'next/link';
-import { categoryKey, categoryStyle } from '../lib/categories';
 import { formatRelativeTime } from '../lib/utils';
+import type { ResolvedStoryImage } from '../lib/storyMedia';
+import { StoryMediaPlate } from './StoryMediaPlate';
 
-export interface StoryCardImage {
-  /** The API's image_url, already limited to the source's approved image hosts. */
-  url: string;
-  credit?: string | null;
-}
-
-/** Only an https URL is ever used as an image source; anything else gets the placeholder. */
-function httpsImageUrl(url: string | null | undefined): string | null {
-  if (!url) return null;
-  try {
-    return new URL(url).protocol === 'https:' ? url : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Image area of a story card: the story's own image (hotlinked from the
- * publisher, never copied) with its credit, or a clean tile tinted by
- * category when there is no image or it fails to load.
- */
-function StoryMedia({
-  href,
-  image,
-  category,
-  lead,
-}: {
-  href: string;
-  image?: StoryCardImage | null;
-  category?: string | null;
-  lead: boolean;
-}) {
-  const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const url = httpsImageUrl(image?.url);
-  const showImage = url !== null && failedUrl !== url;
-  const style = categoryStyle(category);
-  const credit = showImage ? image?.credit?.trim() : null;
-
-  return (
-    <div className={lead ? 'flex flex-col lg:w-1/2 lg:shrink-0' : ''}>
-      <Link href={href} tabIndex={-1} aria-hidden="true" className={`block ${lead ? 'lg:flex-1' : ''}`}>
-        <div
-          className={`relative aspect-[16/9] w-full overflow-hidden bg-skeleton ${
-            lead ? 'lg:aspect-auto lg:h-full lg:min-h-[16rem]' : ''
-          }`}
-        >
-          {showImage ? (
-            // eslint-disable-next-line @next/next/no-img-element -- publisher-hosted image on an approved host; next/image is not configured for them
-            <img
-              src={url}
-              alt=""
-              loading="lazy"
-              decoding="async"
-              onError={() => setFailedUrl(url)}
-              className="absolute inset-0 h-full w-full object-cover"
-            />
-          ) : (
-            <div
-              data-testid="story-card-placeholder"
-              data-category={categoryKey(category)}
-              className="story-tile absolute inset-0 flex items-end p-4"
-              style={{ '--tile-h': style.hue, '--tile-h2': (style.hue + 24) % 360 } as React.CSSProperties}
-            >
-              <span className="font-sans text-xs font-semibold uppercase tracking-[0.14em] opacity-80">
-                {style.label}
-              </span>
-            </div>
-          )}
-        </div>
-      </Link>
-      {credit && (
-        <p className="px-5 pt-2 font-sans text-[11px] leading-snug text-muted sm:px-6" data-testid="story-card-credit">
-          Image: {credit}
-        </p>
-      )}
-    </div>
-  );
-}
+export type StoryCardImage = ResolvedStoryImage;
 
 export interface StoryCardProps {
   /** Where the headline and image lead (the article or event page). */
@@ -136,7 +60,7 @@ export function StoryCard({
         lead ? 'lg:flex-row' : ''
       }`}
     >
-      <StoryMedia href={href} image={image} category={category} lead={lead} />
+      <StoryMediaPlate href={href} image={image} category={category} lead={lead} />
 
       <div className="flex min-w-0 flex-1 flex-col gap-3 p-5 sm:p-6">
         {eyebrow && <div className="font-sans text-xs font-medium text-slate">{eyebrow}</div>}
@@ -188,5 +112,5 @@ export function StoryCard({
 
 /** Style for the "read the original" link inside a StoryCard footer. */
 export const storyOriginalLinkClass =
-  'inline-flex items-center gap-1 rounded hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent';
+  'inline-flex min-h-[44px] items-center gap-1 py-2 rounded hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent';
 

@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import type { EventSummary, PersonalizedFeedItem, SinceLastSeenInfo } from '../types';
-import { formatRelativeTime } from '../lib/utils';
+import { formatRelativeTime, plural } from '../lib/utils';
 import { FollowButton } from './FollowButton';
 import { Kicker, Metadata } from './Foundations';
 import { SourceChip } from './Editorial/SourceChip';
@@ -18,7 +18,7 @@ function SourceListLink({ hash, title, children }: { hash: string; title: string
     <Link
       href={`/events/${hash}#source-material`}
       aria-label={`Original articles for: ${title}`}
-      className="rounded hover:text-ink hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+      className="inline-flex min-h-[44px] items-center py-2 rounded hover:text-ink hover:underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
     >
       {children}
     </Link>
@@ -97,7 +97,7 @@ export function EventCard({
     </>
   );
   const hasSource = !!(event.sources && event.sources.length > 0);
-  const articleLabel = `${event.article_count} ${event.article_count === 1 ? 'article' : 'articles'}`;
+  const articleLabel = plural(event.article_count, 'article');
   const handleOpen = () => onMarkRead?.(event.hash, event.id);
 
   if (compact) {
@@ -139,10 +139,10 @@ export function EventCard({
       eyebrow={<Kicker type={kicker.type} className="mb-0">{kicker.text}</Kicker>}
       original={
         <SourceListLink hash={event.hash} title={event.title}>
-          Original articles ({event.article_count})
+          {event.article_count === 1 ? 'Original article (1)' : `Original articles (${event.article_count})`}
         </SourceListLink>
       }
-      actions={<FollowButton targetType="event" targetId={event.hash} compact />}
+      actions={<FollowButton targetType="event" targetId={event.hash} targetName={event.title} compact />}
     />
   );
 }

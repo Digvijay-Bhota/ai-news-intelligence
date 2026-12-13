@@ -22,6 +22,7 @@ describe('/suggest page', () => {
     expect(screen.getByText('0 / 500')).toBeInTheDocument();
 
     const textarea = screen.getByLabelText('Your suggestion');
+    expect(textarea.className).toContain('text-base');
     fireEvent.change(textarea, { target: { value: 'Hi' } });
     expect(screen.getByText('2 / 500')).toBeInTheDocument();
     expect(screen.getByText(/At least 5 characters required/)).toBeInTheDocument();

@@ -15,7 +15,17 @@ import { StoryReactions } from '../../../components/StoryReactions';
 import { EventBriefCard } from '../../../components/EventBriefCard';
 import { ShareButton } from '../../../components/ShareButton';
 import { CopyLinkButton } from '../../../components/CopyLinkButton';
+import { StoryMediaPlate } from '../../../components/StoryMediaPlate';
 import { socialMetadata, eventShareDescription, SITE_DESCRIPTION } from '../../../lib/social-metadata';
+import { plural } from '../../../lib/utils';
+import {
+  claimPerspectiveBadge,
+  deriveFallbackSingleSource,
+  eventBackingSourceCount,
+  firstArticleImage,
+  resolveClaimSource,
+} from '../../../lib/storyMedia';
+import type { Article } from '../../../types';
 
 export const runtime = 'edge';
 
@@ -111,6 +121,14 @@ export default async function EventPage({ params }: { params: Promise<{ hash: st
   }
 
   const { event, coverage, intelligence, articles, brief, brief_metadata, latest_attempt, narrative_delta, claim_comparisons, change_summary } = eventDetail.data;
+  const articleList = articles ?? [];
+  const articleById = new Map<number, Article>();
+  for (const a of articleList) {
+    articleById.set(a.id, a);
+  }
+  const heroImage = firstArticleImage(articleList);
+  const eventSourceCount = eventBackingSourceCount(coverage?.total_sources, articleList, coverage?.sources);
+  const fallbackSingleSource = deriveFallbackSingleSource(articleList, coverage?.sources, intelligence?.top_source);
 
   const firstReport = coverage?.first_published_at ? new Date(coverage.first_published_at * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : 'Unknown';
   const lastReport = event.last_published_at ? new Date(event.last_published_at * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Unknown';
@@ -119,13 +137,13 @@ export default async function EventPage({ params }: { params: Promise<{ hash: st
     <article className="max-w-4xl mx-auto pb-24">
       {/* Navigation & Utilities */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-8">
-        <Link href="/" className="font-sans text-sm font-bold text-slate hover:text-charcoal uppercase tracking-widest flex items-center gap-1.5 transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
+        <Link href="/" className="font-sans text-sm font-bold text-slate hover:text-charcoal uppercase tracking-widest inline-flex min-h-[44px] items-center py-2 gap-1.5 transition-colors rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
           &larr; Front Page
         </Link>
         <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           <CopyLinkButton path={`/events/${event.hash}`} />
           <ShareButton path={`/events/${event.hash}`} title={event.title} />
-          <FollowButton targetType="event" targetId={event.hash} compact={false} />
+          <FollowButton targetType="event" targetId={event.hash} targetName={event.title} compact={false} />
         </div>
       </div>
 
@@ -149,10 +167,12 @@ export default async function EventPage({ params }: { params: Promise<{ hash: st
           )
         )}
 
+        <StoryMediaPlate variant="hero" priority image={heroImage} category={event.category} />
+
         <Metadata className="mt-6 border-y border-divider py-4">
-          <span className="font-bold">{coverage.total_articles} Articles</span>
+          <span className="font-bold">{plural(coverage.total_articles, 'article')}</span>
           <span className="text-muted px-1" aria-hidden="true">|</span>
-          <span className="font-bold">{coverage.total_sources} Sources</span>
+          <span className="font-bold">{plural(coverage.total_sources, 'source')}</span>
           <span className="text-muted px-1" aria-hidden="true">|</span>
           <span>Started: {firstReport}</span>
           <span className="text-muted px-1" aria-hidden="true">|</span>
@@ -206,8 +226,8 @@ export default async function EventPage({ params }: { params: Promise<{ hash: st
         <section className="mb-16 bg-accent-soft border border-accent-border border-l-4 border-l-accent p-6 rounded-r-sm">
           <SectionLabel className="border-none pb-0 mb-3 text-accent">Since Last Visit</SectionLabel>
           <div className="font-sans text-charcoal flex flex-col gap-2 text-sm">
-            {change_summary.article_delta > 0 && <div><span className="font-bold">+{change_summary.article_delta}</span> new articles published.</div>}
-            {change_summary.source_delta > 0 && <div><span className="font-bold">+{change_summary.source_delta}</span> new sources joined coverage.</div>}
+            {change_summary.article_delta > 0 && <div><span className="font-bold">+{change_summary.article_delta}</span> new {change_summary.article_delta === 1 ? 'article' : 'articles'} published.</div>}
+            {change_summary.source_delta > 0 && <div><span className="font-bold">+{change_summary.source_delta}</span> new {change_summary.source_delta === 1 ? 'source' : 'sources'} joined coverage.</div>}
             <div className="mt-2 text-xs text-slate">These changes are reflected in the intelligence below.</div>
           </div>
         </section>
@@ -242,24 +262,26 @@ export default async function EventPage({ params }: { params: Promise<{ hash: st
         <section className="mb-16">
           <SectionLabel>Source Perspectives</SectionLabel>
           <div className="grid gap-6 mt-6">
-            {claim_comparisons.map((comp, idx) => (
+            {claim_comparisons.map((comp, idx) => {
+              const badge = claimPerspectiveBadge(comp.status, eventSourceCount);
+              return (
               <div key={idx} className="border border-border p-5 bg-surface">
-                <Kicker type={
-                  comp.status === 'consensus' ? 'positive' :
-                  comp.status === 'disputed' ? 'breaking' :
-                  comp.status === 'evolving' ? 'developing' : 'default'
-                }>{comp.status}</Kicker>
+                <Kicker type={badge.type}>{badge.label}</Kicker>
                 <h3 className="font-serif text-lg font-bold text-charcoal mb-4">{comp.claim}</h3>
                 <div className="space-y-3">
-                  {comp.sources.map((src, sIdx) => (
+                  {comp.sources.map((src, sIdx) => {
+                    const resolved = resolveClaimSource(src, articleById, fallbackSingleSource);
+                    return (
                     <div key={sIdx} className="flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4 p-3 bg-paper border border-divider rounded-sm">
-                      <div className="sm:w-1/3 shrink-0"><SourceChip name={src.source_name} /></div>
+                      <div className="sm:w-1/3 shrink-0"><SourceChip name={resolved.name} url={resolved.url} /></div>
                       <div className="sm:w-2/3 font-sans text-sm text-charcoal">{src.position}</div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
@@ -286,13 +308,6 @@ export default async function EventPage({ params }: { params: Promise<{ hash: st
         </div>
       </section>
 
-      {/* PHASE 12E: Community Foundation */}
-      <section className="mt-24 pt-8 border-t border-divider">
-        <SectionLabel className="border-none text-muted">Discussion</SectionLabel>
-        <div className="font-sans text-sm text-slate italic p-6 bg-surface border border-border border-dashed text-center">
-          Community insights and discussion threads will appear here.
-        </div>
-      </section>
       <CommunityDiscussion eventHash={hash} />
     </article>
   );

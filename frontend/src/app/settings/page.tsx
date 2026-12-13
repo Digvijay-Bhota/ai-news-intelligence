@@ -175,7 +175,7 @@ export default function SettingsPage() {
                   minLength={3}
                   maxLength={30}
                   required
-                  className="block w-full px-3 py-2 border border-border rounded-md shadow-sm bg-surface text-ink placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent sm:text-sm"
+                  className="block w-full px-3 py-2 border border-border rounded-md shadow-sm bg-surface text-ink placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent text-base sm:text-sm"
                 />
               </div>
               <div>

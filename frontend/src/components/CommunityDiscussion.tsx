@@ -304,7 +304,7 @@ export function CommunityDiscussion({ eventHash }: { eventHash: string }) {
 
       <div className="mb-6">
         <textarea 
-          className="w-full p-2 border border-border rounded-md bg-surface text-ink placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent"
+          className="w-full p-2 border border-border rounded-md bg-surface text-ink placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent text-base sm:text-sm"
           rows={3}
           value={newPost}
           onChange={e => setNewPost(e.target.value)}
@@ -330,7 +330,7 @@ export function CommunityDiscussion({ eventHash }: { eventHash: string }) {
             {editingId === post.id ? (
               <div className="mb-3">
                 <textarea 
-                  className="w-full p-2 border border-border rounded-md bg-surface text-ink placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent"
+                  className="w-full p-2 border border-border rounded-md bg-surface text-ink placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent text-base sm:text-sm"
                   value={editBody}
                   onChange={e => setEditBody(e.target.value)}
                   aria-label="Edit post"
@@ -396,7 +396,7 @@ export function CommunityDiscussion({ eventHash }: { eventHash: string }) {
             {replyingId === post.id && (
               <div className="mt-3 ml-4 border-l-2 border-divider pl-4">
                 <textarea 
-                  className="w-full p-2 border border-border rounded-md bg-surface text-ink placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent mb-2"
+                  className="w-full p-2 border border-border rounded-md bg-surface text-ink placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent text-base sm:text-sm mb-2"
                   value={replyBody}
                   onChange={e => setReplyBody(e.target.value)}
                   placeholder="Write a reply..."
