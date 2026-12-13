@@ -8,7 +8,8 @@ import { env } from 'cloudflare:workers';
 import type { EventDetailResponse, EventBrief } from '../src/types';
 
 vi.mock('../src/lib/session', () => ({
-  getOrCreateUserId: vi.fn(() => 'test-user-id')
+  getOrCreateUserId: vi.fn(() => 'test-user-id'),
+  readUserId: vi.fn(() => null),
 }));
 
 vi.mock('cloudflare:workers', () => ({
