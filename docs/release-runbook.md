@@ -1207,4 +1207,94 @@ backend `fd23d524-3538-40f5-be1a-cff0a6914c94`, frontend `be8ffd5f-3b9b-4b74-8e8
 - Signed validation checks for `POST /api/v1/suggestions` (400 cases) against production, and a
   frontend form that calls it.
 
+### 2026-12-13 — release of `28d4b56a77e5bfb8c30e2b608fe47970e45105e8` (release 12)
+
+Released PR #77 (KV-cached default events list, hourly `rate_limit_logs` prune), PR #78 (suggestion
+box page, proxy route, footer link, privacy note) and PR #79 (docs only: record of release 11).
+Backend and frontend, no migration (no `d1/` change since release 11). Workers CI and Frontend CI
+passed on the exact commit (push to `main`; build guard: 187 files). Deployed manually with
+Wrangler 3.114.17 from a clean, locked worktree pinned to the exact commit, with `npm ci` in
+`workers/` and `frontend/`. No full local suites were run; the CI runs on the commit stood in for
+them. Times are UTC.
+
+**Source and pre-release state** (read-only):
+
+- Commit `28d4b56a77e5bfb8c30e2b608fe47970e45105e8`. PRs merged to `main` since release 11
+  (`21c864c`), in order:
+
+  | PR | Merge commit | Change |
+  |---|---|---|
+  | #77 | `529e1bc689ab31ee2539f95c2db789df0473a0b9` | Backend: the default events list (no filters; `sort=priority` counts as default) is cached in KV key `active_events:` for 600 s, and a KV read or write error falls back to D1; other query shapes are no longer cached; each hourly run deletes up to 2,000 `rate_limit_logs` rows older than max(longest window, 24 h) as one counted D1 statement, never failing the run |
+  | #79 | `b39ad9c5bf167e1200d6fd4b302d02632462923e` | Docs only: record of release 11 |
+  | #78 | `28d4b56a77e5bfb8c30e2b608fe47970e45105e8` | Frontend: `/suggest` page, `POST /api/suggestions` proxy route (HMAC-signed; backend 400 and 429 pass through with fixed messages, every other backend status or failure becomes a generic 502; message text never logged), footer link, privacy note |
+
+- #78 first got a changes-requested review (it passed any backend status through, and the privacy
+  page said "no automatic deletion", untrue once #77 is deployed). The fixed head `591a60d` was
+  approved, updated with `main` (a clean merge commit bringing only #77 and #79), re-ran green, and
+  was merged pinned with `--match-head-commit`. #79 was merged pinned to its approved head.
+- Both `wrangler.toml` files and both lockfiles are unchanged since release 11. Targets checked:
+  Worker `ai-news-intelligence`, D1 `f174571c-041a-47aa-b59b-78e67b8fe176`, no `[env.*]`,
+  `BACKEND_API` targets `ai-news-intelligence`. Secrets by name: `GEMINI_API_KEY` and
+  `HMAC_SECRET` (backend), `HMAC_SECRET` (frontend).
+- Before deploy, backend served `513de21f-33b7-41df-a02f-16b1955b889b` and frontend
+  `59ba63ea-4c6d-427a-a337-0d3dfc7b91bb`, each at 100%. These are the rollback targets.
+- Go/no-go for the prune, read-only before deploying: job `5902` (09:00, after release 11)
+  `completed`. `rate_limit_logs` held 2,116 rows (oldest: `/api/v1/health`, 2026-08-30 04:39 UTC;
+  ids 1 to 14,860). D1 rows written in the last 24 h: 10,955 (from `wrangler d1 insights`).
+  Drain writes at most 2,116 x 3 = 6,348. Total 17,303, under the 70,000 limit; the backlog was
+  under 20,000, so the cap stays 2,000.
+- D1 recovery bookmark captured at 2026-12-13T09:29:24Z, before the deploy:
+  `00000bf4-000000c0-00005140-beb7a1911388586e938d1663decfc69c` (not restored).
+
+**Deployment**:
+
+| Step | Time (UTC) | Before | After |
+|---|---|---|---|
+| Backend deploy | 09:29:38 to 09:29:49 (`deployed_at` 09:29:43) | `513de21f-33b7-41df-a02f-16b1955b889b` | `9dc87957-a988-46e5-a1ec-dbcb6567dc00` (100%) |
+| Frontend build and deploy | 09:30:06 / 09:30:43 | `59ba63ea-4c6d-427a-a337-0d3dfc7b91bb` | `d61e742f-1c7a-4838-851b-a5a7919f494e` (100%) |
+
+Backend, checked, then frontend. No `--env`, no migration.
+
+**Verification after deployment**:
+
+- `GET /api/v1/health` HTTP 200 `healthy` on the new version `9dc87957-…` (6 active sources, 5
+  healthy, 1 breaker open).
+- Events list through the frontend's `/api/events` (backend endpoints need signed requests): three
+  calls returned HTTP 200; the first two bodies were identical (50 items, each with a `category`
+  key). KV key `active_events:` (read-only `wrangler kv key list`) appeared with expiration 596 s
+  ahead, so written with the 600 s TTL, and the expiration did not change after the second and third
+  calls. A miss would have rewritten it, so those two were KV hits.
+- Browser check (Chromium; non-GET `/api/*` requests blocked): from `/`, the footer link
+  `Suggest an idea` (one per page, `href="/suggest"`) opens `/suggest` (heading, one text area), in
+  light and dark at 390 and 1280 px: 4 of 4 combinations with no console errors, page errors, failed
+  requests or HTTP errors, and no horizontal overflow. Background `rgb(246, 245, 241)` light,
+  `rgb(19, 19, 21)` dark.
+- Invalid input only (no valid POST was made): two POSTs to the frontend `/api/suggestions`
+  (message `abc`, kind `idea`; then kind `nope`) each returned HTTP 400
+  `Please check your suggestion and try again.` `suggestions` had 0 rows before and after.
+- First run on the new backend, job `5903` (10:00:07 to 10:00:21): `completed`, no failed stage, 5
+  external subrequests, 56 D1 queries (55 in job 5902; the extra one is the prune statement).
+  TechCrunch remained `circuit_open` (`Forbidden`), the only warning. No source inserted an
+  article. `rate_limit_logs`: 2,149 rows at 09:35 (1,677 older than 24 h) before; 489 rows, none
+  older than 24 h, after (ids 12,080 to 15,108). The 1,677 expired rows were under the cap of 2,000,
+  so one run cleared them. Health 200 afterwards.
+- **Not yet confirmed:** images from The Next Web and The Decoder. Neither inserted anything in job
+  `5903` either (13 and 15 stored articles, none with `image_url`).
+- No D1 Time Travel restore or rollback was required.
+
+**Backlog from this release** (none blocks it):
+
+- Event category is `null` or wrong on many events. In the live default list, 21 of 50 events had
+  `category: null` (ai 18, security 5, science 3, policy 1, entertainment 1, business 1), and some
+  of those tagged `science` are not science ("SpaceX-Tesla Merger Called Off", "Oura Acquires
+  Counsel Health", "Ukraine Drone Attack Verified by Commercial Satellites"). Not changed here.
+- The default list's summary reports 2,398 active events, 2,328 of them stale, while the list shows
+  50. Both queries run the full stats CTE (about 12k rows per miss). Cheaper SQL, or closing old
+  events, would cut D1 reads more than the cache TTL does.
+- Filtered `/api/events` shapes are now uncached (each costs one full query).
+- A valid `POST /api/suggestions` has not been exercised on production (by design here); the first
+  real submission should be watched once.
+- Release 11's backlog items still stand (the `/topics` `?q=` read; the category filter covers
+  only loaded articles).
+
 Record each future release here in the same form.
