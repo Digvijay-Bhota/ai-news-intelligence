@@ -1382,4 +1382,153 @@ Backend, checked, then frontend. No `--env`, no migration.
   left out of it without changing the summary the frontend shows.
 - A cached list can be older than an hour when runs fail; `generated_at` says how old it is.
 
+### 2026-12-13 — release of `7a1791f8d26ccdf3adfab5b5f2c5040440e4d7c4` (release 14)
+
+Released PR #85 (in-memory rate limiter for public cacheable GETs) and PR #86 (community user row
+created before writes; no `Set-Cookie` from the community proxy on public GETs). Backend and
+frontend, no migration (no `d1/`, `wrangler.toml` or lockfile change since release 13). Workers CI
+and Frontend CI passed on the exact commit (push to `main`; build guard: 187 files). Deployed
+manually with Wrangler 3.114.17 from a clean, locked worktree pinned to the exact commit, with
+`npm ci` in `workers/` and `frontend/`. No full local suites were run; the CI runs on the commit
+stood in for them. Times are UTC.
+
+**Source and pre-release state** (read-only):
+
+- Commit `7a1791f8d26ccdf3adfab5b5f2c5040440e4d7c4`. Merged to `main` since release 13
+  (`2bc7fa9`), in order:
+
+  | PR | Merge commit | Change |
+  |---|---|---|
+  | #83 | `8e83f81` | Docs: release 13 record |
+  | #84 | `7c8329a` | Docs: community discussion audit and reactions design |
+  | #85 | `eff72c1` | Backend: health, feed, events, event detail, article detail, topics and sources no longer read and write D1 for rate limiting. The limiter is a best-effort sliding window kept per isolate (at most 5,000 keys), with the same client key (IP plus endpoint) and the same limits; so the limit is per isolate, not global. Every write route and every per-user route keeps the D1-backed limiter |
+  | #86 | `7a1791f` | Backend: the community create-post, reply, vote and report handlers call `getOrCreateUser` right before their insert, so a new visitor no longer fails the `users(id)` foreign key. Frontend: `proxyCommunityApi` reads the `ai_news_user_id` cookie on public cacheable GETs and never mints one; state-changing requests and private `no-store` reads (`/me/interactions`, `/profile`) still mint it |
+
+- Targets checked: Worker `ai-news-intelligence`, D1 `f174571c-041a-47aa-b59b-78e67b8fe176`, no
+  `[env.*]`, `BACKEND_API` targets `ai-news-intelligence`. Secrets by name: `GEMINI_API_KEY` and
+  `HMAC_SECRET` (backend), `HMAC_SECRET` (frontend).
+- Before deploy, backend served `ff856de6-8a96-4902-80e3-b908df888379` and frontend
+  `a10266f9-fa8d-4fbd-ba6b-e4713e879a64`, each at 100%. These are the rollback targets.
+- D1 recovery bookmark captured at 2026-12-13T14:38:20Z, before the deploy:
+  `00000c09-0000012c-00005140-d21940cef69b2707e7c18f1ced9979db` (not restored). Baseline
+  `rate_limit_logs`: 584 rows, newest `created_at` 14:09:10.
+- Timing: backend deployed at minute 40, frontend at minute 41 to 42, so the minute-00 cron
+  followed within 20 minutes.
+
+**Deployment**:
+
+| Step | Time (UTC) | Before | After |
+|---|---|---|---|
+| Backend deploy | 14:40:04 to 14:40:14 | `ff856de6-8a96-4902-80e3-b908df888379` | `386dd533-f82c-4020-8b12-0442837f1f64` |
+| Frontend build and deploy | 14:40:48 / 14:41:21 to 14:41:53 | `a10266f9-fa8d-4fbd-ba6b-e4713e879a64` | `168bab6a-832e-4b2a-ada2-8b229765997c` |
+
+Backend, checked, then frontend. No `--env`, no migration.
+
+**Verification after deployment** (GETs only; no valid POST was sent to production):
+
+- Backend right after its deploy: `GET /api/v1/health` HTTP 200 `healthy`, `deployment.version_id`
+  `386dd533`. `/api/v1/events` (50 items), `?severity=critical` (8) and
+  `?freshness=active&sort=recent` (50) all HTTP 200 from KV with the same `generated_at`
+  (`1797170432`), no `Set-Cookie`.
+- Frontend: the same three events shapes through `/api/events`, `/api/topics`, `/api/sources`,
+  `/api/feed`, `/api/v1/community/me/interactions`, `/api/v1/community/profile`, `/`, `/events`,
+  `/events/<hash>` and `/topics`: HTTP 200. A burst of 10 GETs to `/api/events`: ten 200, no 429.
+  A community GET with a valid event hash (`/api/v1/events/<hash>/community`) returned 200 with no
+  `Set-Cookie`. The event `hash` is 64 hex characters; an early community check used a hash cut to
+  40 characters and got 404 "Event not found", which was a test input error and not a defect.
+- **`Set-Cookie` check: partly failed.** `ai_news_user_id` is still set on `/api/events` (every
+  shape), `/api/topics`, `/api/sources` and `/api/feed`, and `/api/events/[hash]` and
+  `/api/articles/[id]` call the same helper (`getOrCreateUserId`). #86 changed only the community
+  proxy, so the other public GET routes still mint the cookie. The page routes (`/`, `/events`,
+  event page, `/topics`) and the public community GETs set none. `/me/interactions` and `/profile`
+  mint by design.
+- **D1 write relief** (`rate_limit_logs` keeps one row per client, endpoint and minute, so rows are
+  not requests):
+
+  | Time | Rows | Newest row | Note |
+  |---|---|---|---|
+  | 14:38 | 584 | 14:09:10 | before the deploy |
+  | 14:47 | 593 | 14:46:03 | after my smoke GETs (community and profile among them; not grouped by endpoint) |
+  | 15:13 | 584 | 14:46:03 | after the 15:00 prune; oldest row 15:55 on 12 Dec, none older than 24 h |
+  | 15:23 | 584 | 14:46:03 | ten minutes with none of my requests: no row written (site traffic not measured) |
+  | 15:28 | 591 | 15:27:12 | after my first browser pass (about 16 page loads): 7 new rows, all per-user GETs: `/api/v1/follows` 4 rows (16 requests) and `/api/v1/preferences` 3 rows (4 requests). No row for events, feed, topics, sources, articles or health |
+
+  So the public cacheable routes no longer write. The per-user GETs write, and by code (`router.ts`)
+  the community GETs and `/api/v1/community/profile` still use the D1 limiter too.
+- After the 15:00 cron: job `5908` (15:00:07 to 15:00:52) `completed`, `failed_stage` null, 141 D1
+  queries, 25 KV operations, `events_cache` 18 shapes, 18 written, 0 failed. KV (`wrangler kv key
+  list`, prefix `active_events`): 18 keys, each with about 85,600 s left. The run summary has no
+  prune field; the prune shows in the table above (593 to 584 rows). TechCrunch was `down`
+  (`Forbidden`, circuit open, 687 consecutive failures); the other five sources were healthy.
+- Browser check (Chromium; non-GET `/api/*` requests blocked): `/`, `/events`, an event page with
+  its Community Discussion and `/topics`, light and dark at 390 and 1280 px: 16 of 16 combinations
+  HTTP 200 with no console errors, page errors, HTTP errors or horizontal overflow. Background
+  `rgb(246, 245, 241)` light, `rgb(19, 19, 21)` dark. It took three runs: the first used the
+  truncated hash for the event page (an input error, fixed); the second passed 11 of 16 and
+  stopped on a script race; for the last five the script ignored `net::ERR_ABORTED` (a request
+  cancelled by the next navigation, not a failure) and loaded `about:blank` between pages.
+- No D1 Time Travel restore or rollback was required.
+
+### 2026-12-13 — release of `535d09a2d79d922af364d43d8521534999202ee3` (release 15)
+
+Released PR #87 (per-client hourly limits for community writes; distinct reporters only for
+auto-flagging). **Backend only**: `git diff 7a1791f..535d09a -- frontend/` is empty, so the
+frontend stays on release 14's version. No migration (no `d1/`, `wrangler.toml` or lockfile
+change). Workers CI and Frontend CI passed on the exact commit. Deployed manually with Wrangler
+3.114.17 from a clean, locked worktree pinned to the exact commit, with `npm ci` in `workers/`.
+Times are UTC.
+
+**Source and pre-release state** (read-only):
+
+- Commit `535d09a2d79d922af364d43d8521534999202ee3`. Merged to `main` since release 14: only #87
+  (`535d09a`), which changes `workers/src/community.ts`, `workers/src/router.ts`,
+  `workers/src/utils/errors.ts` and adds `workers/tests/community-write-limits.test.ts`:
+  - Community writes use a D1-backed per-client (IP) limit per hour in place of the shared 100 per
+    minute public limit: post 5, reply 10, vote 60 (vote PUT and DELETE share one counter), report
+    10. A request over the limit gets 429 with `Retry-After`.
+  - A report is stored once per (post, user) (`INSERT OR IGNORE`); a repeat from the same user
+    changes nothing, and the auto-flag at 5 reports counts distinct reporters.
+- Before deploy, backend served `386dd533-f82c-4020-8b12-0442837f1f64` and frontend
+  `168bab6a-832e-4b2a-ada2-8b229765997c`, each at 100%. These are the rollback targets.
+- D1 recovery bookmark captured at 2026-12-13T15:39:01Z, before the deploy:
+  `00000c11-00000014-00005140-60363eb35e340c7883ea309187f302ff` (not restored). Baseline
+  `rate_limit_logs`: 612 rows, newest 15:38:08.
+
+**Deployment**:
+
+| Step | Time (UTC) | Before | After |
+|---|---|---|---|
+| Backend deploy | 15:40:00 to 15:40:17 | `386dd533-f82c-4020-8b12-0442837f1f64` | `a80f4e30-81da-4809-857a-08951d62bbc2` |
+| Frontend | not deployed | `168bab6a-832e-4b2a-ada2-8b229765997c` | unchanged |
+
+No `--env`, no migration.
+
+**Verification after deployment** (GETs only; no valid POST was sent to production, so the new
+429 limits are covered by the CI tests only):
+
+- `GET /api/v1/health` HTTP 200 `healthy`, `deployment.version_id` `a80f4e30`. Through the
+  frontend: `/api/events` (default, `?severity=critical`, `?freshness=active&sort=recent`),
+  `/api/topics`, `/api/sources`, `/api/feed`, `/api/v1/events/<hash>/community`,
+  `/api/events/<hash>` and the event page: HTTP 200. A burst of 10 GETs to `/api/events`: ten 200,
+  no 429.
+- After the 16:00 cron: job `5909` (16:00:07 to 16:01:02) `completed`, `failed_stage` null, 177 D1
+  queries, 28 KV operations, `events_cache` 18 shapes, 18 written, 0 failed, 4 of 4 articles
+  processed. KV: 18 `active_events` keys, each with about 86,350 s left. `rate_limit_logs` 612 to
+  601 rows (pruned), oldest row 16:11 on 12 Dec. Health HTTP 200 `healthy`, last success 16:01:02.
+- No D1 Time Travel restore or rollback was required.
+
+**Backlog from these releases** (none blocks them):
+
+- The frontend's public GET routes (`/api/events`, `/api/events/[hash]`, `/api/topics`,
+  `/api/sources`, `/api/feed`, `/api/articles/[id]`) still call `getOrCreateUserId` and set
+  `ai_news_user_id` on every anonymous read. Reading the cookie without minting it, as
+  `proxyCommunityApi` now does for public community GETs, would remove the header and let those
+  responses be cached.
+- The per-user GETs (`/api/v1/follows`, `/api/v1/preferences`), the community GETs and
+  `/api/v1/community/profile` still write `rate_limit_logs` in D1, so page loads still cost a few
+  D1 writes (7 rows for a 16-page-load browser pass).
+- The in-memory limiter counts per isolate, so the effective limit on those routes is looser than
+  100 per minute when several isolates serve one client.
+- TechCrunch's feed returns `Forbidden`; its circuit has been open for 687 consecutive failures.
+
 Record each future release here in the same form.
