@@ -525,3 +525,12 @@ CREATE INDEX IF NOT EXISTS idx_gemini_attempts_day ON gemini_attempts(
   pacific_date, task, model, outcome, is_escalation, http_status, error_class,
   prompt_tokens, completion_tokens, total_tokens, thoughts_tokens
 );
+
+-- Migration 0018: suggestion box (see d1/migrations/0018_suggestions.sql)
+-- Message text (tags stripped, 5 to 500 characters) and kind only. No IP, email or user id.
+CREATE TABLE IF NOT EXISTS suggestions (
+  id INTEGER PRIMARY KEY,
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  message TEXT NOT NULL,
+  kind TEXT NOT NULL
+);

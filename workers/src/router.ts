@@ -25,22 +25,22 @@ import type {
   ChangeSummary, NarrativeDelta, NarrativeDeltaMetadata, ClaimComparison, ClaimComparisonMetadata,
   FollowTargetType
 } from './types';
-import { NotFoundError, BadRequestError, ForbiddenError, RateLimitError } from './utils/errors';
+import { NotFoundError, BadRequestError, ForbiddenError, RateLimitError, PayloadTooLargeError } from './utils/errors';
 import { authenticate, authenticateInternal, requireScopes, requireAuthenticatedUser, AuthContext } from './middleware/auth';
-import { applyPublicRateLimit, applyInternalRateLimit, rateLimitHeaders } from './middleware/rate-limit';
+import { applyPublicRateLimit, applyInternalRateLimit, applyClientRateLimit, rateLimitHeaders } from './middleware/rate-limit';
 import { applyCors, handleCorsPreflight } from './middleware/cors';
 import { withSecurityHeaders } from './utils/security-headers';
 import { parseBody } from './middleware/body-limit';
 import { createDbClient } from './db/client';
 import { withCache, generateCacheKey } from './utils/cache';
 import { sanitizeArticleImageFields } from './utils/article-image';
-import { decodeArticleTextFields } from './utils/html-entities';
+import { decodeArticleTextFields, stripHtml } from './utils/html-entities';
 import { requireString, optionalString, optionalNumber, parseBoundedIntParam } from './middleware/validate';
 import { computeArticleFingerprint, generateAndSaveEventBrief, parseStoredEventBrief } from './tasks/brief-generator';
 import { generateAndSaveNarrativeDelta } from './tasks/narrative-delta-generator';
 import { generateAndSaveClaimComparisons } from './tasks/claim-comparison-generator';
 import { capSeverity } from './utils/severity';
-import { categoryForTopics } from './utils/categories';
+import { categoryForTopics, eventCategory } from './utils/categories';
 import { evaluateHealth, deploymentInfo, type HealthSnapshot } from './utils/health';
 
 // ─── Response Helpers ─────────────────────────────────────
@@ -181,6 +181,7 @@ async function handleGetEvents(request: Request, env: Env): Promise<Response> {
       return {
         items: dbResult.items.map(e => ({
           ...e,
+          category: eventCategory(e.title),
           freshness: getEventFreshness(e.last_published_at, e.article_count, now)
         })),
         summary: dbResult.summary
@@ -398,6 +399,7 @@ async function handleGetEvent(_request: Request, env: Env, hash: string): Promis
     event: {
       ...eventDetail.event,
       severity: capSeverity(eventDetail.event.severity, eventDetail.coverage.total_sources),
+      category: eventCategory(eventDetail.event.title, unique_topics),
       freshness,
       last_published_at: eventDetail.coverage.last_published_at,
     },
@@ -641,6 +643,45 @@ const PRIVATE_NO_CACHE_HEADERS: Record<string, string> = {
   'Cache-Control': 'private, no-cache, no-store, must-revalidate',
   Vary: 'Cookie, X-Authenticated-User-Id',
 };
+
+// ─── Suggestion box ───────────────────────────────────────
+
+const SUGGESTION_KINDS = ['idea', 'bug', 'other'] as const;
+const SUGGESTION_MIN_LENGTH = 5;
+const SUGGESTION_MAX_LENGTH = 500;
+/** Per client, per hour. */
+const SUGGESTION_RATE_WINDOW_SECONDS = 3600;
+const SUGGESTION_RATE_MAX = 3;
+
+/**
+ * Store one suggestion: message and kind only (no IP, email or user id).
+ * Error messages here are fixed strings; the message text is never logged.
+ */
+async function handleCreateSuggestion(request: Request, env: Env): Promise<Response> {
+  let body: unknown;
+  try {
+    body = await parseBody<unknown>(request, false, env);
+  } catch (err) {
+    if (err instanceof PayloadTooLargeError) throw err;
+    throw new BadRequestError('Invalid JSON body');
+  }
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    throw new BadRequestError('Request body must be a JSON object');
+  }
+  const { message: rawMessage, kind: rawKind = 'other' } = body as { message?: unknown; kind?: unknown };
+
+  if (typeof rawMessage !== 'string') throw new BadRequestError('message is required');
+  const message = stripHtml(rawMessage);
+  if (message.length < SUGGESTION_MIN_LENGTH || message.length > SUGGESTION_MAX_LENGTH) {
+    throw new BadRequestError(`message must be ${SUGGESTION_MIN_LENGTH} to ${SUGGESTION_MAX_LENGTH} characters`);
+  }
+  if (typeof rawKind !== 'string' || !(SUGGESTION_KINDS as readonly string[]).includes(rawKind)) {
+    throw new BadRequestError(`kind must be one of: ${SUGGESTION_KINDS.join(', ')}`);
+  }
+
+  await createDbClient(env).createSuggestion(message, rawKind);
+  return success({ received: true }, 201, { 'Cache-Control': 'no-store' });
+}
 
 async function handleGetPreferences(request: Request, env: Env, auth: AuthContext): Promise<Response> {
   const userId = requireAuthenticatedUser(auth);
@@ -1306,6 +1347,15 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
       const auth = await authenticate(request, env, false);
       const rateInfo = await applyPublicRateLimit(request, '/api/v1/saved/:id', env);
       response = await handleDeleteSaved(request, env, auth, parseInt(savedMatch[1], 10));
+      return applyCors(request, response, env, rateLimitHeaders(rateInfo));
+    }
+
+    if (path === '/api/v1/suggestions' && request.method === 'POST') {
+      await authenticate(request, env, false);
+      const rateInfo = await applyClientRateLimit(
+        request, '/api/v1/suggestions', SUGGESTION_RATE_WINDOW_SECONDS, SUGGESTION_RATE_MAX, env
+      );
+      response = await handleCreateSuggestion(request, env);
       return applyCors(request, response, env, rateLimitHeaders(rateInfo));
     }
 

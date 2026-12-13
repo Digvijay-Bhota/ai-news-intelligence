@@ -194,6 +194,51 @@ it('GET /api/v1/events returns active events', async () => {
       spy.mockRestore();
     });
 
+    it('GET /api/v1/events returns a mapped category or null for each event', async () => {
+      const env = makeEnv();
+      const dbClientModule = await import('../src/db/client');
+      const row = (hash: string, title: string) => ({
+        hash, title, description: null, severity: 'info', started_at: 1000, article_count: 1, last_published_at: 2000,
+      });
+      const mockClient = {
+        getActiveEvents: async () => ({
+          items: [row('c-ai', 'OpenAI ships a new model'), row('c-none', 'Quarterly results beat estimates')],
+          summary: { total: 2, developing: 0, active: 2, stale: 0 },
+        }),
+      };
+      const spy = vitest.spyOn(dbClientModule, 'createDbClient').mockReturnValue(mockClient as any);
+      const res = await route(await signedRequest('http://localhost/api/v1/events?min_articles=77', 'GET'), env);
+      const json = await res.json() as any;
+      expect(json.data.items.map((i: any) => [i.hash, i.category])).toEqual([['c-ai', 'ai'], ['c-none', null]]);
+      spy.mockRestore();
+    });
+
+    it('GET /api/v1/events/:hash includes category from article topics, null when none map', async () => {
+      const env = makeEnv();
+      const dbClientModule = await import('../src/db/client');
+      const detail = (hash: string, title: string, topics: string[]) => ({
+        event: { hash, title, description: null, severity: 'info', started_at: 1000 },
+        coverage: { total_articles: 1, total_sources: 1, first_published_at: 1000, last_published_at: 2000, sources: [{ name: 'Source A', article_count: 1, first_published_at: 1000, last_published_at: 2000 }] },
+        articles: [{
+          id: 1, external_id: 'e1', source_id: 1, title: 'A1', summary: 's', url: 'http://t', raw_content: null,
+          published_at: 1000, fetched_at: 1000, language: 'en', status: 'processed', created_at: 1000,
+          extracted_entities: JSON.stringify({ topics, events: [] }),
+        }],
+      });
+      const mockClient = {
+        getEventDetailByHash: async (hash: string) =>
+          hash === 'cat-sec' ? detail(hash, 'Breach at a retailer', ['Retail', 'Cybersecurity']) : detail(hash, 'Some unmapped title', ['Jensen Huang']),
+        getSourcesBatch: async () => new Map([[1, 'Source A']]),
+        getIntelligenceBatch: async () => new Map(),
+      };
+      const spy = vitest.spyOn(dbClientModule, 'createDbClient').mockReturnValue(mockClient as any);
+      const a = await (await route(await signedRequest('http://localhost/api/v1/events/cat-sec', 'GET'), env)).json() as any;
+      const b = await (await route(await signedRequest('http://localhost/api/v1/events/cat-none', 'GET'), env)).json() as any;
+      expect(a.data.event.category).toBe('security'); // security outranks business
+      expect(b.data.event.category).toBeNull();
+      spy.mockRestore();
+    });
+
     it('GET /api/v1/events/:hash handles zero articles and null timestamps gracefully', async () => {
       const env = makeEnv();
 

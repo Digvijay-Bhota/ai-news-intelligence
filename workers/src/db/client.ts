@@ -1798,6 +1798,15 @@ export class DbClient {
     return result.meta.changes > 0;
   }
 
+  // ─── Suggestions ──────────────────────────────────────────
+  /** Message and kind only; created_at defaults in the table. Nothing identifying is stored. */
+  async createSuggestion(message: string, kind: string): Promise<void> {
+    await this.db
+      .prepare('INSERT INTO suggestions (message, kind) VALUES (?1, ?2)')
+      .bind(message, kind)
+      .run();
+  }
+
   // ─── Hidden Stories ───────────────────────────────────────
   async createHiddenStory(userId: string, articleRawId: number, reason?: string): Promise<HiddenStory> {
     const now = Math.floor(Date.now() / 1000);
