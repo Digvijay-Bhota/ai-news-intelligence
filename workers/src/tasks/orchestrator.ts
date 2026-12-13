@@ -17,6 +17,7 @@ import { generateCommunitySignalsForEvent } from './community-signal-generator';
 import { GeminiDeferredError, MAX_ATTEMPTS_PER_TASK } from './model-router';
 import { countedD1, createD1QueryCounter, runWithD1QueryCounter, type D1QueryCounter } from '../db/query-counter';
 import { pruneRateLimitLogs } from '../utils/rate-limiter';
+import { precomputeEventsCache, type EventsPrecomputeResult } from '../utils/events-cache';
 import {
   countedKv,
   createRunBudget,
@@ -207,6 +208,12 @@ export interface PipelineRunSummary {
     stop_reason: ArticleStopReason | null;
     brief_stage_stopped: boolean;
   } | null;
+  /**
+   * End-of-run precompute of the public events views into KV (see
+   * utils/events-cache.ts). Null if it did not run or failed; a failure never
+   * fails the run (it is logged as 'events_cache_precompute_failed').
+   */
+  events_cache?: EventsPrecomputeResult | null;
 }
 
 const ERROR_SUMMARY_LENGTH = 200;
@@ -561,6 +568,19 @@ async function runPipelineCounted(env: Env, counter: D1QueryCounter, budget: Run
     } catch (pruneError) {
       try {
         console.warn(JSON.stringify({ event: 'rate_limit_prune_failed', error: errorText(pruneError) }));
+      } catch {
+        // logging must never affect the run
+      }
+    }
+    // Public events views: 1 D1 statement + one KV put per shape, counted against
+    // the run's internal budget (skipped past EVENTS_PRECOMPUTE_INTERNAL_CAP). Never fails the run.
+    try {
+      const internalUsed = counter.active && budget.active ? counter.queries + budget.kv : 0;
+      summary.events_cache = await precomputeEventsCache(env, summary.completed_at, internalUsed);
+    } catch (precomputeError) {
+      summary.events_cache = null;
+      try {
+        console.warn(JSON.stringify({ event: 'events_cache_precompute_failed', error: errorText(precomputeError) }));
       } catch {
         // logging must never affect the run
       }

@@ -32,7 +32,16 @@ import { applyCors, handleCorsPreflight } from './middleware/cors';
 import { withSecurityHeaders } from './utils/security-headers';
 import { parseBody } from './middleware/body-limit';
 import { createDbClient } from './db/client';
-import { withCache, withCacheBestEffort, generateCacheKey } from './utils/cache';
+import { withCache, withCacheBestEffort, generateCacheKey, getCache } from './utils/cache';
+import {
+  EVENTS_CACHE_TTL_SECONDS,
+  eventsShapeKey,
+  filterEventsPayload,
+  isDefaultShape,
+  isPrecomputedShape,
+  type EventsPayload,
+  type EventsShape,
+} from './utils/events-cache';
 import { sanitizeArticleImageFields } from './utils/article-image';
 import { decodeArticleTextFields, stripHtml } from './utils/html-entities';
 import { requireString, optionalString, optionalNumber, parseBoundedIntParam } from './middleware/validate';
@@ -140,9 +149,6 @@ async function handleGetArticleDetail(_request: Request, env: Env, id: number): 
 }
 
 
-/** Default events list + summary: 10 minutes, at most 144 KV writes a day. */
-const EVENTS_LIST_CACHE_TTL_SECONDS = 600;
-
 async function handleGetEvents(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const freshness = url.searchParams.get('freshness');
@@ -164,41 +170,47 @@ async function handleGetEvents(request: Request, env: Env): Promise<Response> {
     min: 0,
   });
 
-  const now = Math.floor(Date.now() / 1000);
-
-  const load = async () => {
-    const dbResult = await createDbClient(env).getActiveEvents(now, {
-      freshness: freshness ?? undefined,
-      severity: severity ?? undefined,
-      min_articles,
-      sort: sort ?? undefined
-    });
-    return {
-      items: dbResult.items.map(e => ({
-        ...e,
-        category: eventCategory(e.title),
-        freshness: getEventFreshness(e.last_published_at, e.article_count, now)
-      })),
-      summary: dbResult.summary
-    };
+  // Public requests are served from KV only (the hourly pipeline run precomputes
+  // 18 shapes, utils/events-cache.ts); the payload is the same for every visitor.
+  // A stored value is served however old it is. Any other valid shape is derived
+  // in memory from the default shape's value, so no request path reads D1 except
+  // the default shape's fallback on a KV miss.
+  const shape: EventsShape = {
+    freshness: (freshness as EventsShape['freshness']) ?? undefined,
+    severity: severity ?? undefined,
+    sort: (sort as EventsShape['sort']) ?? undefined,
   };
+  const isDefault = min_articles === 0 && isDefaultShape(shape);
 
-  // Only the default shape (no filters; sort=priority is the default sort) is
-  // KV-cached: one shared key keeps KV writes to at most one per TTL. Other
-  // shapes always query D1. The payload is the same for every visitor.
-  const isDefaultShape = !freshness && !severity && min_articles === 0 && (!sort || sort === 'priority');
-  if (!isDefaultShape) {
-    return success(await load());
+  if (!isDefault && min_articles === 0 && isPrecomputedShape(shape)) {
+    const cached = await getCache<EventsPayload>(eventsShapeKey(shape), env);
+    if (cached !== null) return success(cached);
   }
 
-  const result = await withCacheBestEffort(
-    generateCacheKey('active_events', {}),
-    load,
-    env,
-    EVENTS_LIST_CACHE_TTL_SECONDS
-  );
+  const base = await getDefaultEventsPayload(env);
+  return success(isDefault ? base : filterEventsPayload(base, shape, min_articles));
+}
 
-  return success(result);
+/** The default shape's value: KV, else (the only D1 read) the SQL fallback, written back to KV. */
+async function getDefaultEventsPayload(env: Env): Promise<EventsPayload> {
+  const now = Math.floor(Date.now() / 1000);
+  return withCacheBestEffort<EventsPayload>(
+    eventsShapeKey({}),
+    async () => {
+      const dbResult = await createDbClient(env).getActiveEvents(now, {});
+      return {
+        items: dbResult.items.map(e => ({
+          ...e,
+          category: eventCategory(e.title),
+          freshness: getEventFreshness(e.last_published_at, e.article_count, now)
+        })) as EventsPayload['items'],
+        summary: dbResult.summary,
+        generated_at: now,
+      };
+    },
+    env,
+    EVENTS_CACHE_TTL_SECONDS
+  );
 }
 
 async function handleGetEvent(_request: Request, env: Env, hash: string): Promise<Response> {

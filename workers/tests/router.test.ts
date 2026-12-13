@@ -45,14 +45,14 @@ it('GET /api/v1/events returns active events', async () => {
       expect(res.status).toBe(400);
     });
 
-    it('GET /api/v1/events passes valid filters', async () => {
+    it('GET /api/v1/events answers valid filters that are not precomputed with 200 (filtered in memory)', async () => {
       const env = makeEnv();
       const req = await signedRequest('http://localhost/api/v1/events?freshness=active&severity=critical&min_articles=10&sort=recent', 'GET');
       const res = await route(req, env);
       expect(res.status).toBe(200);
       const json = await res.json() as any;
       expect(json.success).toBe(true);
-      expect(json.data.items).toBeDefined();
+      expect(json.data.items).toBeInstanceOf(Array);
     });
 
 
@@ -105,24 +105,23 @@ it('GET /api/v1/events returns active events', async () => {
       }
     });
 
-    it('GET /api/v1/events passes valid combined filters', async () => {
+    it('GET /api/v1/events serves a precomputed filtered shape from KV', async () => {
       const env = makeEnv();
-      const req = await signedRequest('http://localhost/api/v1/events?freshness=active&severity=critical&min_articles=10&sort=recent', 'GET');
-      const res = await route(req, env);
+      const payload = { items: [], summary: { total: 0, developing: 0, active: 0, stale: 0 } };
+      await env.CACHE.put('active_events:freshness=active&sort=recent', JSON.stringify(payload));
+      const res = await route(await signedRequest('http://localhost/api/v1/events?freshness=active&sort=recent', 'GET'), env);
       expect(res.status).toBe(200);
+      expect(((await res.json()) as any).data).toEqual(payload);
     });
 
-    it('GET /api/v1/events caches only the default shape; filtered shapes bypass KV', async () => {
+    it('GET /api/v1/events reads only the default key for shapes that are not precomputed', async () => {
       const env = makeEnv();
       const spy = vitest.spyOn(env.CACHE, 'get');
 
       await route(await signedRequest('http://localhost/api/v1/events?min_articles=10', 'GET'), env);
       await route(await signedRequest('http://localhost/api/v1/events?min_articles=20', 'GET'), env);
-      expect(spy).not.toHaveBeenCalled();
-
       await route(await signedRequest('http://localhost/api/v1/events', 'GET'), env);
-      expect(spy).toHaveBeenCalledTimes(1);
-      expect(spy.mock.calls[0][0]).toBe('active_events:');
+      expect(spy.mock.calls.map((c) => c[0])).toEqual(['active_events:', 'active_events:', 'active_events:']);
       spy.mockRestore();
     });
     it('GET /api/v1/events/:hash returns event detail with freshness and intelligence', async () => {
@@ -202,7 +201,7 @@ it('GET /api/v1/events returns active events', async () => {
         }),
       };
       const spy = vitest.spyOn(dbClientModule, 'createDbClient').mockReturnValue(mockClient as any);
-      const res = await route(await signedRequest('http://localhost/api/v1/events?min_articles=77', 'GET'), env);
+      const res = await route(await signedRequest('http://localhost/api/v1/events', 'GET'), env);
       const json = await res.json() as any;
       expect(json.data.items.map((i: any) => [i.hash, i.category])).toEqual([['c-ai', 'ai'], ['c-none', null]]);
       spy.mockRestore();

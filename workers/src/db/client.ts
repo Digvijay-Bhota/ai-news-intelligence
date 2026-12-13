@@ -58,6 +58,45 @@ export function keyEntityLabels(stored: string | null | undefined): string[] {
  */
 export const COMPLETED_BRIEF_FALLBACK_LIMIT = 25;
 
+/** One row of ACTIVE_EVENT_STATS_SQL. */
+export interface ActiveEventStatRow {
+  id: number;
+  hash: string;
+  title: string;
+  description: string | null;
+  severity: string;
+  started_at: number | null;
+  article_count: number;
+  source_count: number;
+  first_published_at: number | null;
+  last_published_at: number | null;
+}
+
+/**
+ * Per-event stats for every active event (one row each, no filter, no limit).
+ * getActiveEvents filters and orders these in SQL; the hourly precompute
+ * (utils/events-cache.ts) reads them once and derives every cached shape in memory.
+ */
+export const ACTIVE_EVENT_STATS_SQL = `
+      SELECT
+        e.id,
+        e.event_hash as hash,
+        e.title,
+        e.description,
+        -- Single-source severity cap (utils/severity.ts cappedSeveritySql).
+        CASE WHEN COALESCE(COUNT(DISTINCT a.source_id), 0) < 2 AND LOWER(e.severity) IN ('critical', 'high', 'warning') THEN 'medium' ELSE e.severity END as severity,
+        e.started_at,
+        COUNT(ae.article_raw_id) as article_count,
+        COUNT(DISTINCT a.source_id) as source_count,
+        MIN(a.published_at) as first_published_at,
+        MAX(a.published_at) as last_published_at
+      FROM events e
+      LEFT JOIN article_events ae ON e.id = ae.event_id
+      LEFT JOIN articles_raw a ON ae.article_raw_id = a.id
+      WHERE e.status = 'active'
+      GROUP BY e.id
+    `;
+
 export class DbClient {
   private readonly db: D1Database;
 
@@ -318,25 +357,7 @@ export class DbClient {
         s.id DESC`;
     }
 
-    const statsQuery = `
-      SELECT
-        e.id,
-        e.event_hash as hash,
-        e.title,
-        e.description,
-        -- Single-source severity cap (utils/severity.ts cappedSeveritySql).
-        CASE WHEN COALESCE(COUNT(DISTINCT a.source_id), 0) < 2 AND LOWER(e.severity) IN ('critical', 'high', 'warning') THEN 'medium' ELSE e.severity END as severity,
-        e.started_at,
-        COUNT(ae.article_raw_id) as article_count,
-        COUNT(DISTINCT a.source_id) as source_count,
-        MIN(a.published_at) as first_published_at,
-        MAX(a.published_at) as last_published_at
-      FROM events e
-      LEFT JOIN article_events ae ON e.id = ae.event_id
-      LEFT JOIN articles_raw a ON ae.article_raw_id = a.id
-      WHERE e.status = 'active'
-      GROUP BY e.id
-    `;
+    const statsQuery = ACTIVE_EVENT_STATS_SQL;
 
     const summaryQuery = `
       WITH stats AS (${statsQuery})
@@ -373,6 +394,12 @@ export class DbClient {
       items: (itemsRes.results as { hash: string; title: string; description: string | null; severity: string; started_at: number | null; article_count: number; source_count?: number; first_published_at?: number | null; last_published_at: number | null }[]) ?? [],
       summary
     };
+  }
+
+  /** Stats of every active event in one statement (see ACTIVE_EVENT_STATS_SQL). */
+  async getActiveEventStats(): Promise<ActiveEventStatRow[]> {
+    const res = await this.db.prepare(ACTIVE_EVENT_STATS_SQL).all<ActiveEventStatRow>();
+    return res.results ?? [];
   }
 
   async getEventDetailByHash(hash: string): Promise<{ event: { id?: number; hash: string; title: string; description: string | null; severity: string; started_at: number | null }; coverage: { total_articles: number; total_sources: number; first_published_at: number | null; last_published_at: number | null; sources: { name: string; article_count: number; first_published_at: number | null; }[] }; articles: (ArticleRaw & { extracted_entities?: string | null })[] } | null> {

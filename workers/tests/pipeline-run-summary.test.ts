@@ -15,7 +15,7 @@ import { fetchAndIngest } from '../src/tasks/fetcher';
 import { runPipeline } from '../src/tasks/orchestrator';
 import * as processorModule from '../src/tasks/processor';
 import { DbClient } from '../src/db/client';
-import { createMockEnv } from './setup';
+import { createMockEnv, createMockKVNamespace } from './setup';
 import type { Source } from '../src/types';
 
 const DB = (workerEnv as unknown as { DB: D1Database }).DB;
@@ -164,6 +164,27 @@ describe('Pipeline-run summary (local D1)', () => {
       error: null,
     });
     expect((await job(stale)).status).toBe('failed');
+  });
+
+  it('precomputes the public events views at the end of a run, and a KV failure never fails the run', async () => {
+    serveFeeds({});
+    const cache = createMockKVNamespace();
+    const put = vi.spyOn(cache, 'put');
+    await runPipeline(createMockEnv({ DB, CACHE: cache }));
+    expect(put.mock.calls.map((c) => c[0])).toContain('active_events:');
+    expect(put).toHaveBeenCalledTimes(18);
+    let { row, summary } = await latestRun();
+    expect(row.status).toBe('completed');
+    expect(summary.events_cache).toEqual({ shapes: 18, written: 18, failed: 0, skipped: null });
+    // 18 puts are counted as KV operations of the run.
+    expect(summary.subrequests.kv).toBeGreaterThanOrEqual(18);
+
+    put.mockRejectedValue(new Error('KV put limit exceeded'));
+    await runPipeline(createMockEnv({ DB, CACHE: cache }));
+    ({ row, summary } = await latestRun());
+    expect(row.status).toBe('completed');
+    expect(row.error_message).toBeNull();
+    expect(summary.events_cache).toEqual({ shapes: 18, written: 0, failed: 18, skipped: null });
   });
 
   it('a quiet feed is a successful fetch with parsed > 0 and inserted = 0, not a failure', async () => {

@@ -63,7 +63,7 @@ function clientQuery(marker: string): string {
 //   article_events by its (article_raw_id, event_id) primary key.
 const QUERIES: [string, string, unknown[], 'scan' | 'primary-key'][] = [
   ['getRecentActiveEvents (active events by latest article)', clientQuery('async getRecentActiveEvents('), [10], 'scan'],
-  ['getActiveEvents statsQuery (event listing stats)', clientQuery('const statsQuery = `'), [], 'scan'],
+  ['getActiveEvents statsQuery (event listing stats)', clientQuery('export const ACTIVE_EVENT_STATS_SQL = `'), [], 'scan'],
   ['getArticlesBeforeAckBatch (articles per event before an ack)',
     clientQuery('async getArticlesBeforeAckBatch(').replace('${placeholders}', '?, ?'), [1, 2, 1760000000], 'primary-key'],
 ];
