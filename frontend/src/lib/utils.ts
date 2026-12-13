@@ -16,6 +16,12 @@ export function formatRelativeTime(timestamp: number | null): string {
   return rtf.format(Math.round(diffInMonths / 12), 'year');
 }
 
+export function formatCount(count: number, singular: string, pluralForm = `${singular}s`): string {
+  return `${count} ${count === 1 ? singular : pluralForm}`;
+}
+
+export const plural = formatCount;
+
 export function cn(...classes: (string | undefined | null | false)[]) {
   return classes.filter(Boolean).join(' ');
 }

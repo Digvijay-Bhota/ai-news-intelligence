@@ -8,6 +8,7 @@
 import React from 'react';
 import { EventBrief, EventBriefMetadata, EventBriefAttempt, Article } from '../types';
 import { getBriefUpdateNotice } from '../lib/briefStatus';
+import { plural } from '../lib/utils';
 
 interface EventBriefCardProps {
   brief: EventBrief | null;
@@ -97,7 +98,7 @@ export function EventBriefCard({
           </span>
         </div>
         <p className="text-sm text-accent mb-4">
-          Intelligence synthesis in progress — grounding claims against {brief_metadata?.article_count ?? 'available'} articles.
+          Intelligence synthesis in progress — grounding claims against {typeof brief_metadata?.article_count === 'number' ? plural(brief_metadata.article_count, 'article') : 'available articles'}.
         </p>
         <BriefSkeleton />
       </section>
@@ -200,8 +201,8 @@ export function EventBriefCard({
 
       {/* ── Provenance Metadata ── */}
       <div className="mb-5 text-xs text-slate font-mono">
-        AI-synthesized from {brief_metadata?.article_count ?? brief.source_references.length} articles across{' '}
-        {brief_metadata?.source_count ?? '—'} sources
+        AI-synthesized from {plural(brief_metadata?.article_count ?? brief.source_references.length, 'article')} across{' '}
+        {typeof brief_metadata?.source_count === 'number' ? plural(brief_metadata.source_count, 'source') : '— sources'}
         {brief_metadata?.model && ` · ${brief_metadata.model}`}
         {brief_metadata?.generated_at &&
           ` · generated ${new Date(brief_metadata.generated_at * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`}
@@ -304,7 +305,7 @@ export function EventBriefCard({
                         href={article.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="font-semibold text-accent hover:underline truncate block rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                        className="inline-flex min-h-[44px] max-w-full items-center py-2 font-semibold text-accent hover:underline truncate rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                       >
                         {article.title}
                       </a>
@@ -322,7 +323,7 @@ export function EventBriefCard({
             })}
             {brief.source_references.length > 6 && (
               <p className="text-xs text-slate font-mono pl-8">
-                +{brief.source_references.length - 6} additional cited sources
+                +{plural(brief.source_references.length - 6, 'additional cited source')}
               </p>
             )}
           </div>

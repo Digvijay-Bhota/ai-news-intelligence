@@ -1531,4 +1531,225 @@ No `--env`, no migration.
   100 per minute when several isolates serve one client.
 - TechCrunch's feed returns `Forbidden`; its circuit has been open for 687 consecutive failures.
 
+### 2026-12-13 — release of `fc2a4e595938af4cdb83912cd215662ec0f4314d` (release 16)
+
+Released story and post reactions: migration 0019 (new table `reactions`), the backend that serves
+them (#89), the frontend reaction row and its signed proxy routes (#90), and the six public GET
+routes that no longer mint the visitor cookie (#91). Migration, backend and frontend. Workers CI
+and Frontend CI passed on the exact commit (push to `main`; build guard: 195 files). Deployed
+manually with Wrangler 3.114.17 from a clean, locked worktree pinned to the exact commit, with
+`npm ci` in `workers/` and `frontend/`. No full local suites were run; the CI runs on the commit
+stood in for them. Times are UTC.
+
+**Source and pre-release state** (read-only):
+
+- Commit `fc2a4e595938af4cdb83912cd215662ec0f4314d`. Merged to `main` since release 15
+  (`535d09a`), in order; nothing else changed (no `wrangler.toml` or lockfile change, and the only
+  `d1/` files are the migration and `schema.sql`):
+
+  | PR | Merge commit | Change |
+  |---|---|---|
+  | #89 | `2b16f0b` | Backend: reactions. `PUT` and `DELETE /api/v1/reactions` and `GET /api/v1/reactions/mine` (signed, private), `GET /api/v1/reactions/counts` (public, KV only, in-memory limiter). Stories take `insightful`, `important`, `watching`, `skeptical`; posts take `like`, `dislike`; one reaction per visitor and target. Counts are precomputed at the end of each hourly run into one KV key, `reaction_counts:v1` (1 D1 statement and 1 KV put, counted against the internal budget). Writes share one limit of 60 an hour per client. Contract: section 6 of `docs/discussion-audit.md` |
+  | #88 | `8886209` | Docs: release 14 and 15 record |
+  | #91 | `a0bc2d9` | Frontend: `/api/events`, `/api/events/[hash]`, `/api/articles/[id]`, `/api/feed`, `/api/sources` and `/api/topics` read the visitor cookie with `readUserId()` and never mint it. The per-user routes (`/follows`, `/preferences`, `/hide`, `/saved`, the `feed/*` per-user routes, `/me/interactions`, `/profile`) still mint |
+  | #90 | `fc2a4e5` | Frontend: a reaction row on the event page (four story reactions) and on every post and reply (like, dislike), and the proxy routes `PUT` and `DELETE /api/reactions`, `GET /api/reactions/counts` and `GET /api/reactions/mine`. The proxy passes only 400 and 429 through, each with a fixed message; every other backend status or failure is 502 with a fixed message; no backend text is echoed and no body is logged. The two `GET` proxies read the cookie and never mint it; `PUT` and `DELETE` mint it. The click updates the count locally and reverts on an error |
+
+- Reviews of this session (read-only, `CC REVIEW` comments on the exact heads): #91 at `37b4a08`
+  and #90 at `3d61270`, both approve with no blocking finding
+  ([#91](https://github.com/Digvijay-Bhota/ai-news-intelligence/pull/91#issuecomment-7677263360),
+  [#90](https://github.com/Digvijay-Bhota/ai-news-intelligence/pull/90#issuecomment-7677263625)).
+  #91 was merged first, pinned to its head. #90 was behind `main`, so its branch was updated
+  (head `1a086a0`); its 11 files were byte-identical to the reviewed head, both CIs passed, and it
+  was merged pinned to `1a086a0`.
+- **Migration 0019** (`d1/migrations/0019_reactions.sql`), read before applying: one `CREATE TABLE IF NOT EXISTS reactions`
+  (`target_type`, `target_id`, `user_id` referencing `users(id)` with `ON DELETE CASCADE`,
+  `reaction`, timestamps; primary key `(target_type, target_id, user_id)`; a `CHECK` on the closed
+  sets; `WITHOUT ROWID`; no other index). It creates one new object and changes no existing table.
+  `d1/schema.sql` carries the same definition. Read-only check before and after:
+  `SELECT type, name FROM sqlite_master WHERE name LIKE '%reaction%' OR sql LIKE '%reactions%';`
+  returned no row before (113 rows read).
+- Targets checked: Worker `ai-news-intelligence`, D1 `f174571c-041a-47aa-b59b-78e67b8fe176`, no
+  `[env.*]`, `BACKEND_API` targets `ai-news-intelligence`. Secrets by name: `GEMINI_API_KEY` and
+  `HMAC_SECRET` (backend), `HMAC_SECRET` (frontend).
+- Before deploy, backend served `a80f4e30-81da-4809-857a-08951d62bbc2` and frontend
+  `168bab6a-832e-4b2a-ada2-8b229765997c`, each at 100%. These are the rollback targets.
+- D1 recovery bookmark captured at 2026-12-13T18:38:31Z, before the migration:
+  `00000c17-0000002e-00005140-0266cc1b55df4b1c920646a7a705e474` (not restored). Baseline
+  `rate_limit_logs`: 556 rows, newest 18:37:10.
+- Timing: migration, backend and frontend all inside the minute 40 to 50 window, so the minute-00
+  cron followed within 20 minutes.
+
+**Deployment**:
+
+| Step | Time (UTC) | Before | After |
+|---|---|---|---|
+| Migration 0019 (`wrangler d1 execute --remote --file`, no `--env`) | 18:40:00 to 18:40:07 | no `reactions` table | table present, 0 rows |
+| Backend deploy | 18:40:18 to 18:40:33 | `a80f4e30-81da-4809-857a-08951d62bbc2` | `22d3d6cb-499e-4bf3-a1e9-eb7fdc49acfa` |
+| Frontend build and deploy | 18:40:59 / 18:41:50 to 18:42:15 | `168bab6a-832e-4b2a-ada2-8b229765997c` | `4d340025-7209-4f5c-b8eb-f6499db2f94e` |
+
+Migration, backend, checked, then frontend. No `--env`.
+
+**Verification after deployment**:
+
+- Backend right after its deploy: `GET /api/v1/health` HTTP 200 `healthy`, `deployment.version_id`
+  `22d3d6cb`. `/api/v1/events` (50 items), `?severity=critical` and `?freshness=active&sort=recent`
+  HTTP 200. `GET /api/v1/reactions/counts?targets=story:<hash>` HTTP 200, all four counts 0,
+  `generated_at` null (no KV value yet), `Cache-Control: public, s-maxage=60`, no `Set-Cookie`.
+- Frontend, GETs only. The six public routes (`/api/events`, `/api/events/<hash>`,
+  `/api/articles/<id>`, `/api/feed`, `/api/sources`, `/api/topics`), two more events shapes and the
+  pages `/`, `/events`, `/events/<hash>` and `/topics`: HTTP 200 and **no `Set-Cookie`** (`curl
+  -D`), which closes the first backlog item of releases 14 and 15. `/api/reactions/counts`: 200,
+  zeros, `public, s-maxage=60`; `/api/reactions/mine` without a cookie: 200 `{"reactions":{}}`,
+  `private, no-store`; `/api/reactions/counts` without `targets`: 400 with the fixed message. None
+  of them set a cookie.
+- One controlled write test on one existing event (id 2371), approved for this release, through the
+  frontend proxy with a cookie jar: `PUT /api/reactions` (`watching`) HTTP 200, `private,
+  no-store`, `x-ratelimit-limit: 60`, and a minted cookie; `GET mine` returned
+  `{"story:<hash>":"watching"}`; `GET counts` still returned zeros (the count is KV and is refreshed
+  hourly); `DELETE /api/reactions` HTTP 200 with `reaction: null`; `mine` returned `{}`. Then
+  `SELECT count(*) FROM reactions` returned **0**. One anonymous `users` row remains. No other
+  write was sent to production.
+- D1 write relief: all of the smoke above (about 30 GETs, among them the six public routes,
+  `counts`, `mine` and the pages) added exactly one `rate_limit_logs` row, `community:write:reaction`
+  with 2 requests (the `PUT` and `DELETE`). The reaction GETs and the page loads write nothing to
+  D1 for rate limiting. 556 rows at 18:38, 557 at 18:45.
+- Two bursts of 10 `GET /api/events`: 9 of 10 HTTP 200 each time, no 429. The tenth stalled in the
+  network (a read stall at 30 s, then a connect timeout at 40 s). A timed probe afterwards: ten
+  200s with time to first byte 1.0 to 7.1 s, and `/cdn-cgi/trace`, which runs no Worker code, took up
+  to 12 s, so the delay is in the network path from the operator's location (as in release 9), not
+  in the Workers.
+- Browser check (Chromium; non-GET `/api/*` requests blocked): `/`, `/events`, an event page and
+  `/topics` in light and dark at 390 and 1280 px: 16 of 16 combinations HTTP 200 with no console
+  errors, page errors, failed requests or HTTP errors, and no horizontal overflow. On the event
+  page every combination showed the Community Discussion and the story reaction row with its 4
+  buttons (`aria-pressed`). Background `rgb(246, 245, 241)` light, `rgb(19, 19, 21)` dark. The first
+  run passed 12 of 16: my script applied the event-page assertion to `/events` too (a script bug);
+  those four passed after the fix. `net::ERR_ABORTED` (a request cancelled by navigation) is not
+  counted as a failure.
+- After the 19:00 cron: job `5912` (19:00:07 to 19:00:20) `completed`, `failed_stage` null, 57 D1
+  queries, 19 KV operations, `events_cache` 18 shapes, 18 written, 0 failed, and `reaction_counts`
+  `{"stories":0,"posts":0,"written":true,"truncated":false,"skipped":null}`. KV (`wrangler kv key
+  list`): 18 `active_events` keys (each about 86,310 s left) and the new `reaction_counts:v1` (about
+  86,309 s left). Prune: `rate_limit_logs` holds no row older than 24 h (oldest 19:14:47 on 12 Dec;
+  the cutoff was 19:00:20); 575 rows after my browser passes. The number of rows deleted was not
+  measured. `reactions` still 0 rows. Health HTTP 200 `healthy`, version `22d3d6cb`, last success
+  19:00:20.
+- No D1 Time Travel restore or rollback was required.
+
+**Rollback** (not needed): roll back the frontend first, then the backend (E), to the targets
+above. `reactions` is additive and stays; the previous backend ignores it and the previous
+frontend never calls the reaction routes. Dropping the table would be a separate, explicitly
+approved write.
+
+**Backlog from this release** (none blocks it):
+
+- Follow-ups from the #90 review: the reaction-load effect in `CommunityDiscussion.tsx` marks
+  targets as loaded before the batch resolves, so a change to `posts` or `replies` while it is in
+  flight drops those counts until reload; the same batch result overwrites the counts of a post that
+  was clicked meanwhile; missing bindings answer 500, not 502; the BFF reads the whole body before
+  validating it.
+- Posts now show the existing Like and Dislike vote buttons and the new reaction row, with separate
+  counts. Product should decide whether one of them goes.
+- Counts shown to a visitor are the hourly KV value plus the visitor's own click, so other
+  visitors' reactions appear up to an hour late (`generated_at` says how old the value is).
+- The per-user GETs (`/api/v1/follows`, `/api/v1/preferences`), the community GETs and
+  `/api/v1/community/profile` still use the D1 rate limiter (backlog of releases 14 and 15).
+- Slow time to first byte and occasional stalls on `*.workers.dev` from the operator's location.
+
+### 2026-12-13 — release of `9b63b723d91356e9238ef1071ff9bb5c951c558e` (release 17)
+
+Released the mobile polish, event imagery and source-perspective fixes from PR #92, together with
+the release 16 record (#93). Frontend only: no migration, no backend change, no D1 change. Workers
+CI and Frontend CI passed on the exact commit (push to `main`; build guard: 199 files). Deployed
+manually with Wrangler 3.114.17 from a clean, locked worktree pinned to the exact commit, with
+`npm ci` and `npm run build` in `frontend/`. Times are UTC.
+
+**Source and pre-release state** (read-only):
+
+- Commit `9b63b723d91356e9238ef1071ff9bb5c951c558e`. Merged to `main` since release 16
+  (`fc2a4e5`), in order:
+
+  | PR | Merge commit | Change |
+  |---|---|---|
+  | #92 | `371255c` | Frontend only (30 files under `frontend/`): the event page shows the first article image as a hero, and Daily Briefing cards show it too. Only an `https:` URL is used (the API already limits `image_url` to the approved hosts), with an `Image: <credit>` line when `image_credit` is set and an "Original: <publisher> ↗" link to the article; otherwise the category tile, in the same 16:9 frame. The "Community insights and discussion threads will appear here." box is gone. Source Perspectives show the publisher name instead of `SOURCE #<id>` (from the loaded articles and coverage, no new request) and "Consensus" only when 2 or more sources back the event, "Single-source" otherwise. One `plural` helper for counts. The Follow button is named `Follow <event title>`. Inputs are 16px on mobile. Compact links, the header and the footer have 44px touch targets |
+  | #93 | `9b63b72` | Docs only: release 16 record |
+
+- Reviews of this session (read-only, `CC REVIEW` comments on the exact heads): #92 at `d80dd4b`
+  and #93 at `f4d52fc`, both approve with no blocking finding
+  ([#92](https://github.com/Digvijay-Bhota/ai-news-intelligence/pull/92#issuecomment-7678946034),
+  [#93](https://github.com/Digvijay-Bhota/ai-news-intelligence/pull/93#issuecomment-7678947115)).
+  #92 was merged first, pinned to `d80dd4b`. #93 was then behind `main`, so its branch was updated
+  (head `b37be47`; its diff against the reviewed head was empty), both CIs passed, and it was
+  merged pinned to `b37be47`.
+- Local validation at the #92 head: UI tests 5 files / 44 tests, unit tests 3 files / 36 tests,
+  typecheck, lint (0 errors, 1 existing `<img>` warning in `SourceChip.tsx`) and build (guard: 199
+  files, 0 leaks). The full suites were not run; CI on the commit stood in for them. A browser
+  pass before the merge was not possible: `vinext dev` in the review worktree answered HTTP 500 on
+  every page (cause not investigated), so layout was measured after the deploy.
+- `frontend/` at the release commit is identical to the reviewed #92 head (empty diff), and
+  `workers/` and `d1/` are unchanged since release 16.
+- Targets checked: `frontend/wrangler.toml` names Worker `frontend` with `BACKEND_API` →
+  `ai-news-intelligence`; `workers/wrangler.toml` has D1 `f174571c-041a-47aa-b59b-78e67b8fe176`
+  and no `[env.*]`. Secrets by name: `HMAC_SECRET` (frontend), `GEMINI_API_KEY` and `HMAC_SECRET`
+  (backend).
+- Before deploy, backend served `22d3d6cb-499e-4bf3-a1e9-eb7fdc49acfa` and frontend
+  `4d340025-7209-4f5c-b8eb-f6499db2f94e`, each at 100%. These are the rollback targets.
+- D1 recovery bookmark captured at 2026-12-13T19:41:41Z, before the deploy (no D1 change was
+  planned): `00000c1a-0000000e-00005140-718003187728493e57965c5eb4eb50af` (not restored).
+- Timing: the deploy ran inside the minute 40 to 50 window.
+
+**Deployment**:
+
+| Step | Time (UTC) | Before | After |
+|---|---|---|---|
+| Frontend deploy (`wrangler deploy`, no `--env`) | 19:41:59 to 19:42:15 | `4d340025-7209-4f5c-b8eb-f6499db2f94e` | `62c335eb-2456-4e8e-9af0-d831ff7341b9` (100%) |
+| Backend deploy | — | `22d3d6cb-499e-4bf3-a1e9-eb7fdc49acfa` | Not deployed; backend code unchanged |
+
+**Verification after deployment** (GET requests only; the browser run blocked every non-GET
+`/api/*` request and none was sent):
+
+- `wrangler deployments list --name frontend`: `62c335eb-2456-4e8e-9af0-d831ff7341b9` at 100%.
+- The six public routes (`/api/events`, `/api/events/<hash>`, `/api/articles/<id>`, `/api/feed`,
+  `/api/sources`, `/api/topics`) and the pages `/`, `/events`, `/topics`, `/suggest` and
+  `/events/<hash>`: HTTP 200 and **no `Set-Cookie`** (`curl -D`).
+- Browser check (Chromium, light and dark at 390 and 1280 px) of `/`, `/events`, `/topics`,
+  `/suggest` and the event page `ca8e293b…` ("Mustafa Suleyman Responds to Dario Amodei": one
+  article, from The Next Web, with an `image_url`): **20 of 20** with no console errors, page
+  errors, failed requests or HTTP errors, and no horizontal overflow. Background `rgb(246, 245,
+  241)` light, `rgb(19, 19, 21)` dark. The first run passed 16 of 20. The four failures were the
+  four event-page combinations, from three causes: two bugs in my script (a case-sensitive match
+  on "Single-source", which `innerText` returns upper-cased by CSS, and the community section
+  checked before it had loaded in one combination) and one finding about the data (no
+  `image_credit`; see the backlog below). The script was corrected, the credit line made optional
+  and the original-article link required, and the run repeated.
+- Event page: the image is visible and loaded from the allow-listed host `media.thenextweb.com`
+  (356 x 199 px at 390, 894 x 418 at 1280, inside the viewport); layout shift 0.017 at 390 and
+  0.01 at 1280. The attribution is the "Original: The Next Web ↗" link to the article (44px tall,
+  `target="_blank"`, `rel="noopener noreferrer"`). No "Community insights" text on any page. Source
+  Perspectives shows "The Next Web" and the "Single-source" badge where the API sends "Source #7"
+  and an `unconfirmed` status. The counts read "1 article" and "1 source"; no page contains "1
+  articles", "1 sources" or "1 citations". The Follow button is named `Follow Mustafa Suleyman
+  Responds to Dario Amodei`. The story reaction row has its 4 buttons and the Community Discussion
+  loads.
+- Measured sizes: the `/suggest` textarea and inputs are 16px at 390 (14px at 1280, by design
+  with `sm:text-sm`). On `/`, the 5 "N citations" links and the 5 "Read the full story" links are
+  all at least 44px tall at both widths. Header and footer links are at least 44px tall on all
+  five pages; the footer is 217px tall at 390 (its links wrap) and 141px at 1280.
+- The backend was not changed, so no cron wait was needed. No D1 query was run.
+- No D1 Time Travel restore or rollback was required.
+
+**Rollback** (not needed): `npx wrangler rollback 4d340025-7209-4f5c-b8eb-f6499db2f94e --name
+frontend -m "<reason>"` (E). The backend is untouched and no migration was applied.
+
+**Backlog from this release** (none blocks it):
+
+- `image_credit` is null for all 21 image-bearing articles among the 30 newest feed items (checked
+  2026-12-13), so no "Image: <credit>" line renders; the only attribution is the "Original:
+  <publisher> ↗" link. Consider using the publisher name as the credit when `image_credit` is null.
+- Images carry `alt=""` and rely on the site-wide `Referrer-Policy:
+  strict-origin-when-cross-origin`; a descriptive `alt` (the event title) and a per-image
+  `referrerPolicy` could follow.
+- `ClaimComparisonCard.tsx` is imported by no page, so the edits to it in #92 have no effect; it is
+  a candidate for removal.
+
 Record each future release here in the same form.

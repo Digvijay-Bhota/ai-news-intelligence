@@ -9,6 +9,7 @@ import {
   type EventIntelligenceResult,
 } from '../lib/eventIntelligence';
 import { EventIntelligenceCard } from './EventIntelligenceCard';
+import { SINGLE_SOURCE_LABEL } from '../lib/storyMedia';
 
 type FilterMode = 'all' | 'multi-source' | 'analyzed';
 
@@ -220,7 +221,7 @@ export function EventIntelligenceView() {
               </div>
               <div className="rounded-lg border border-dashed border-border bg-paper p-3.5">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-slate">
-                  Single-source
+                  {SINGLE_SOURCE_LABEL}
                 </div>
                 <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-charcoal">
                   {singleSourceCount}

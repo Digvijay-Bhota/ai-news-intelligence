@@ -153,7 +153,7 @@ export function SuggestForm() {
           onChange={(e) => setMessage(e.target.value)}
           placeholder="Share an idea, report a bug, or suggest a source..."
           aria-describedby="suggestion-hint suggestion-count"
-          className="block w-full px-3.5 py-2.5 border border-border rounded-lg bg-surface text-ink placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent text-sm leading-relaxed"
+          className="block w-full px-3.5 py-2.5 border border-border rounded-lg bg-surface text-ink placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent text-base sm:text-sm leading-relaxed"
         />
         <p id="suggestion-hint" className="mt-2 text-xs text-slate">
           {tooLong

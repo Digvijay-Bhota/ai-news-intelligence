@@ -123,7 +123,7 @@ export function FeedFilters() {
             value={localQ}
             onChange={handleSearchChange}
             placeholder="Search articles..."
-            className="block w-full pl-10 pr-10 py-2 border border-border rounded-md leading-5 bg-surface text-ink placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent sm:text-sm"
+            className="block w-full pl-10 pr-10 py-2 border border-border rounded-md leading-5 bg-surface text-ink placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:border-accent text-base sm:text-sm"
           />
           {localQ && (
             <button
