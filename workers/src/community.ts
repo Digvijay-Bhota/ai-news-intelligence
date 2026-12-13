@@ -3,6 +3,7 @@ import type { Env } from './types';
 import type { AuthContext } from './middleware/auth';
 import { NotFoundError, BadRequestError, ForbiddenError } from './utils/errors';
 import { parseBody } from './middleware/body-limit';
+import { createDbClient } from './db/client';
 
 function success(data: any, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify({ success: true, data }), {
@@ -16,6 +17,17 @@ export function error(message: string, status = 400, extraHeaders?: Record<strin
     status,
     headers: { 'Content-Type': 'application/json', ...extraHeaders },
   });
+}
+
+/**
+ * community_posts, community_votes and community_reports reference users(id), and the
+ * cookie-bound visitor id only becomes a users row on routes that call getOrCreateUser
+ * (profile, feed). Call this right before a write so a brand-new visitor does not hit a
+ * foreign-key failure. Existing rows are left as they are, apart from the same
+ * last_active_at refresh every other route performs.
+ */
+async function ensureUserRow(env: Env, userId: string): Promise<void> {
+  await createDbClient(env).getOrCreateUser(userId);
 }
 
 function requireString(val: any, name: string): string {
@@ -145,6 +157,7 @@ export async function handleCreateCommunityPost(request: Request, env: Env, auth
     throw new BadRequestError('Unsupported anchor type');
   }
   
+  await ensureUserRow(env, userId);
   const postId = crypto.randomUUID();
   await env.DB.prepare(
     `INSERT INTO community_posts (id, event_id, user_id, parent_id, body, status, context_anchor_type, context_anchor_id)
@@ -181,6 +194,7 @@ export async function handleCreateCommunityReply(request: Request, env: Env, aut
   if (!parent) throw new NotFoundError('Parent post not found');
   if (parent.parent_id !== null) throw new BadRequestError('Excessive nesting. Replies can only be to top-level posts.');
   
+  await ensureUserRow(env, userId);
   const replyId = crypto.randomUUID();
   await env.DB.prepare(
     `INSERT INTO community_posts (id, event_id, user_id, parent_id, body, status)
@@ -234,6 +248,7 @@ export async function handleVoteCommunityPost(_request: Request, env: Env, auth:
   if (isDelete) {
     await env.DB.prepare('DELETE FROM community_votes WHERE post_id = ? AND user_id = ?').bind(postId, userId).run();
   } else {
+    await ensureUserRow(env, userId);
     await env.DB.prepare(
       'INSERT OR IGNORE INTO community_votes (post_id, user_id, vote_type) VALUES (?, ?, ?)'
     ).bind(postId, userId, 'upvote').run();
@@ -249,6 +264,7 @@ export async function handleReportCommunityPost(request: Request, env: Env, auth
   const post = await env.DB.prepare('SELECT status FROM community_posts WHERE id = ?').bind(postId).first<{ status: string }>();
   if (!post) throw new NotFoundError('Post not found');
   
+  await ensureUserRow(env, userId);
   await env.DB.prepare(
     'INSERT OR IGNORE INTO community_reports (post_id, user_id, reason) VALUES (?, ?, ?)'
   ).bind(postId, userId, reason).run();

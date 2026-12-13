@@ -1,4 +1,4 @@
-import { getOrCreateUserId } from '../lib/session';
+import { getOrCreateUserId, readUserId } from '../lib/session';
 import { NextRequest, NextResponse } from 'next/server';
 import { generateHmac } from './hmac';
 import { env } from 'cloudflare:workers';
@@ -11,7 +11,11 @@ export async function proxyCommunityApi(
   cacheControl: string = 'private, no-store'
 ) {
   try {
-    const userId = await getOrCreateUserId(request);
+    // A public cacheable GET must never carry Set-Cookie: read the visitor cookie if present
+    // and mint one only for state-changing requests and private (no-store) reads such as
+    // /me/interactions and /profile, which need an identity.
+    const isPublicCacheableGet = method === 'GET' && /^\s*public\b/i.test(cacheControl);
+    const userId = isPublicCacheableGet ? await readUserId() : await getOrCreateUserId(request);
     const secret = env.HMAC_SECRET;
     
     if (!secret) return NextResponse.json({ error: 'Missing HMAC_SECRET' }, { status: 500 });
@@ -39,7 +43,7 @@ export async function proxyCommunityApi(
       timestamp: ts,
       nonce,
       body,
-      userId,
+      ...(userId ? { userId } : {}),
     };
     
     const signature = await generateHmac(hmacPayload, secret);
@@ -51,7 +55,7 @@ export async function proxyCommunityApi(
         'X-HMAC-Signature': signature,
         'X-Nonce': nonce,
         'X-Timestamp': String(ts),
-        'X-Authenticated-User-Id': userId,
+        ...(userId ? { 'X-Authenticated-User-Id': userId } : {}),
         ...getClientIpHeaders(request),
       },
       body: body ? body : undefined,
