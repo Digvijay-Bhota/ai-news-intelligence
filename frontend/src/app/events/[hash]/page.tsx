@@ -11,6 +11,7 @@ import { FollowButton } from '../../../components/FollowButton';
 import { Kicker, EditorialHeading, SectionLabel, Metadata } from '../../../components/Foundations';
 import { SourceChip } from '../../../components/Editorial/SourceChip';
 import { CommunityDiscussion } from '../../../components/CommunityDiscussion';
+import { StoryReactions } from '../../../components/StoryReactions';
 import { EventBriefCard } from '../../../components/EventBriefCard';
 import { ShareButton } from '../../../components/ShareButton';
 import { CopyLinkButton } from '../../../components/CopyLinkButton';
@@ -157,6 +158,8 @@ export default async function EventPage({ params }: { params: Promise<{ hash: st
           <span className="text-muted px-1" aria-hidden="true">|</span>
           <span>Latest: {lastReport}</span>
         </Metadata>
+
+        <StoryReactions eventHash={event.hash} />
 
         {intelligence && (intelligence.unique_topics?.length > 0 || intelligence.top_source || (intelligence.days_active !== null && intelligence.days_active !== undefined)) && (
           <div className="mt-6 font-sans text-sm">
