@@ -6,7 +6,7 @@ import { applyClientRateLimit, type RateLimitInfo } from './middleware/rate-limi
 import { parseBody } from './middleware/body-limit';
 import { createDbClient } from './db/client';
 
-function success(data: any, status = 200, extraHeaders?: Record<string, string>): Response {
+export function success(data: any, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify({ success: true, data }), {
     status,
     headers: { 'Content-Type': 'application/json', ...extraHeaders },
@@ -30,6 +30,8 @@ export const COMMUNITY_WRITE_LIMITS = {
   reply: { endpoint: 'community:write:reply', max: 10 },
   vote: { endpoint: 'community:write:vote', max: 60 },
   report: { endpoint: 'community:write:report', max: 10 },
+  // PUT and DELETE /api/v1/reactions share this counter; it is separate from the vote counter.
+  reaction: { endpoint: 'community:write:reaction', max: 60 },
 } as const;
 export type CommunityWriteKind = keyof typeof COMMUNITY_WRITE_LIMITS;
 
@@ -54,7 +56,7 @@ export async function applyCommunityWriteLimit(request: Request, env: Env, kind:
  * foreign-key failure. Existing rows are left as they are, apart from the same
  * last_active_at refresh every other route performs.
  */
-async function ensureUserRow(env: Env, userId: string): Promise<void> {
+export async function ensureUserRow(env: Env, userId: string): Promise<void> {
   await createDbClient(env).getOrCreateUser(userId);
 }
 

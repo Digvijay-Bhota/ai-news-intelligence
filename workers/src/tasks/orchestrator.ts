@@ -18,6 +18,7 @@ import { GeminiDeferredError, MAX_ATTEMPTS_PER_TASK } from './model-router';
 import { countedD1, createD1QueryCounter, runWithD1QueryCounter, type D1QueryCounter } from '../db/query-counter';
 import { pruneRateLimitLogs } from '../utils/rate-limiter';
 import { precomputeEventsCache, type EventsPrecomputeResult } from '../utils/events-cache';
+import { precomputeReactionCounts, type ReactionCountsPrecomputeResult } from '../utils/reactions';
 import {
   countedKv,
   createRunBudget,
@@ -214,6 +215,12 @@ export interface PipelineRunSummary {
    * fails the run (it is logged as 'events_cache_precompute_failed').
    */
   events_cache?: EventsPrecomputeResult | null;
+  /**
+   * End-of-run precompute of the reaction counts of the listed events into one KV
+   * key (see utils/reactions.ts). Null if it failed; a failure never fails the run
+   * (it is logged as 'reaction_counts_precompute_failed').
+   */
+  reaction_counts?: ReactionCountsPrecomputeResult | null;
 }
 
 const ERROR_SUMMARY_LENGTH = 200;
@@ -574,13 +581,29 @@ async function runPipelineCounted(env: Env, counter: D1QueryCounter, budget: Run
     }
     // Public events views: 1 D1 statement + one KV put per shape, counted against
     // the run's internal budget (skipped past EVENTS_PRECOMPUTE_INTERNAL_CAP). Never fails the run.
+    let listedEventHashes: string[] | null = null;
     try {
       const internalUsed = counter.active && budget.active ? counter.queries + budget.kv : 0;
-      summary.events_cache = await precomputeEventsCache(env, summary.completed_at, internalUsed);
+      summary.events_cache = await precomputeEventsCache(env, summary.completed_at, internalUsed, (hashes) => {
+        listedEventHashes = hashes;
+      });
     } catch (precomputeError) {
       summary.events_cache = null;
       try {
         console.warn(JSON.stringify({ event: 'events_cache_precompute_failed', error: errorText(precomputeError) }));
+      } catch {
+        // logging must never affect the run
+      }
+    }
+    // Reaction counts of the events in those lists: 1 D1 statement + 1 KV put (24 puts a day),
+    // counted against the same internal budget. Nothing runs if no event was listed. Never fails the run.
+    try {
+      const internalUsed = counter.active && budget.active ? counter.queries + budget.kv : 0;
+      summary.reaction_counts = await precomputeReactionCounts(env, summary.completed_at, internalUsed, listedEventHashes);
+    } catch (precomputeError) {
+      summary.reaction_counts = null;
+      try {
+        console.warn(JSON.stringify({ event: 'reaction_counts_precompute_failed', error: errorText(precomputeError) }));
       } catch {
         // logging must never affect the run
       }
