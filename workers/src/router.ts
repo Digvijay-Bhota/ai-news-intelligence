@@ -32,7 +32,7 @@ import { applyCors, handleCorsPreflight } from './middleware/cors';
 import { withSecurityHeaders } from './utils/security-headers';
 import { parseBody } from './middleware/body-limit';
 import { createDbClient } from './db/client';
-import { withCache, withCacheBestEffort, generateCacheKey, getCache } from './utils/cache';
+import { withCache, generateCacheKey, getCache } from './utils/cache';
 import {
   EVENTS_CACHE_TTL_SECONDS,
   attachLeadImages,
@@ -53,6 +53,18 @@ import { generateAndSaveClaimComparisons } from './tasks/claim-comparison-genera
 import { capSeverity } from './utils/severity';
 import { categoryForTopics, eventCategory } from './utils/categories';
 import { evaluateHealth, deploymentInfo, type HealthSnapshot } from './utils/health';
+
+// ─── Cache TTLs ───────────────────────────────────────────
+
+// The free plan allows 1,000 KV writes a day and every cache miss costs one. The data behind
+// these routes only changes when the hourly pipeline run (or an admin action) writes it, so a
+// TTL of a minute or five rewrites the same value over and over.
+/** Public feed pages: one key per distinct query. */
+const FEED_CACHE_TTL_SECONDS = 600;
+/** Article and event detail: one key per id or hash. An event's key is also deleted when its brief is regenerated. */
+const DETAIL_CACHE_TTL_SECONDS = 900;
+/** Topics and sources: one key each. `last_fetched_at` in the sources list moves once an hour. */
+const LIST_CACHE_TTL_SECONDS = 1800;
 
 // ─── Response Helpers ─────────────────────────────────────
 
@@ -139,7 +151,7 @@ async function handleGetArticleDetail(_request: Request, env: Env, id: number): 
       return detail ? decodeArticleTextFields(detail) : null;
     },
     env,
-    300 // Cache public article intelligence for 5 minutes
+    DETAIL_CACHE_TTL_SECONDS
   );
 
   if (!article) {
@@ -196,7 +208,7 @@ async function handleGetEvents(request: Request, env: Env): Promise<Response> {
 /** The default shape's value: KV, else (the only D1 read) the SQL fallback, written back to KV. */
 async function getDefaultEventsPayload(env: Env): Promise<EventsPayload> {
   const now = Math.floor(Date.now() / 1000);
-  return withCacheBestEffort<EventsPayload>(
+  return withCache<EventsPayload>(
     eventsShapeKey({}),
     async () => {
       const dbResult = await createDbClient(env).getActiveEvents(now, {});
@@ -224,7 +236,7 @@ async function handleGetEvent(_request: Request, env: Env, hash: string): Promis
     cacheKey,
     () => createDbClient(env).getEventDetailByHash(hash),
     env,
-    300
+    DETAIL_CACHE_TTL_SECONDS
   );
 
   if (!eventDetail) {
@@ -626,7 +638,7 @@ async function handleFeed(request: Request, env: Env): Promise<Response> {
       return { total: res.total, items };
     },
     env,
-    60
+    FEED_CACHE_TTL_SECONDS
   );
 
   return success({
@@ -646,7 +658,7 @@ async function handleGetTopics(_request: Request, env: Env): Promise<Response> {
     cacheKey,
     () => createDbClient(env).listTopics(),
     env,
-    300
+    LIST_CACHE_TTL_SECONDS
   );
   return success(topics);
 }
@@ -657,7 +669,7 @@ async function handleGetSources(_request: Request, env: Env): Promise<Response> 
     cacheKey,
     () => createDbClient(env).listSourcesForApi(),
     env,
-    300
+    LIST_CACHE_TTL_SECONDS
   );
   return success(sources);
 }
