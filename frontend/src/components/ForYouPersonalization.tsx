@@ -10,14 +10,14 @@ const BUTTON_CLASS =
 
 /**
  * The one-line explanation above the feed, plus the visible Reset button.
- * Cold start (no taps yet) says the standard ranking is showing.
+ * Cold start (no taps yet) explains that saves, hides and the ranking profile stay in this browser.
  */
 export function PersonalizationBar({ cold, onReset }: { cold: boolean; onReset: () => void }) {
   return (
     <div className="mb-8 flex flex-col gap-3 border border-border bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
       <p className="font-sans text-sm text-charcoal">
         {cold
-          ? 'Showing the standard ranking until you open, save or hide a story; what you do stays in this browser.'
+          ? 'Your saves, hides and ranking profile stay in this browser.'
           : 'Ranked by what you open, save and hide in this browser, with about one story in five from outside your usual topics.'}
       </p>
       <button type="button" onClick={onReset} className={`${BUTTON_CLASS} shrink-0`}>

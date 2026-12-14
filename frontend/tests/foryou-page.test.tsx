@@ -108,7 +108,7 @@ function seededAiProfile() {
   return serializeProfile(recordSignal(emptyProfile(), 'save', FEED[1], Date.now()));
 }
 
-const COLD_TEXT = /Showing the standard ranking/;
+const COLD_TEXT = 'Your saves, hides and ranking profile stay in this browser.';
 const WARM_TEXT = /Ranked by what you open, save and hide/;
 
 beforeEach(() => {
@@ -125,8 +125,17 @@ describe('/foryou cold start', () => {
     await renderPage();
     expect(feedOrder()).toEqual(TITLES);
     expect(screen.getByText(COLD_TEXT)).toBeInTheDocument();
+    expect(screen.queryByText(/what you do stays in this browser/i)).toBeNull();
     expect(screen.queryByTestId('foryou-reason')).toBeNull();
     expect(screen.getByRole('button', { name: 'Reset personalization' })).toBeVisible();
+  });
+
+  it('renders a full-layout loading skeleton while the feed is fetching', () => {
+    vi.mocked(globalThis.fetch).mockImplementation(() => new Promise(() => {}));
+    render(<ForYouPage />);
+    const skeleton = screen.getByLabelText('Loading your feed');
+    expect(skeleton).toHaveAttribute('aria-busy', 'true');
+    expect(skeleton.className).toContain('min-h-screen');
   });
 
   it('uses 44px tap targets for Save, Hide and Reset', async () => {
