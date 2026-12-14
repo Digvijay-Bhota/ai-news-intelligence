@@ -2119,4 +2119,154 @@ profile in readers' browsers is plain `localStorage` and is simply ignored by th
   which #101 leaves as it is.
 - Layout shift on `/events` at 390 px (0.093 to 0.094) is the same value as in releases 18 and 19.
 
+### 2026-12-14 — release of `40723809a52b29a16ea7eaa805b31bc3e65235f2` (release 21)
+
+Released the `/foryou` cold-start copy and loading-skeleton fix from PR #105. Frontend only: no
+backend change, no migration, no D1 change. **Verification is INCOMPLETE**: the `/`, `/events` and
+event page browser matrix passed 3 of 12 and has to be re-run after the KV fix (see *Not
+verified*). Workers CI and Frontend CI passed on the exact commit (push to `main`; build guard: 199
+files). Deployed manually with Wrangler 3.114.17 from a clean, locked worktree pinned to the exact
+commit, with `npm ci` and `npm run build` in `frontend/`. Times are UTC.
+
+**Source and pre-release state** (read-only unless noted):
+
+- Commit `40723809a52b29a16ea7eaa805b31bc3e65235f2`. Merged to `main` since release 20
+  (`6705c86`), in order:
+
+  | PR | Merge commit | Change |
+  |---|---|---|
+  | #102 | `c1ac0a1` | Docs only: release 20 record |
+  | #103 | `0b109c7` | Docs only: email digest and sponsored newsletter design |
+  | #104 | `0fb1880` | Docs only: README refresh and live screenshots |
+  | #105 | `4072380` | Frontend only (3 files): the `/foryou` cold-start line now reads "Your saves, hides and ranking profile stay in this browser." (the old "Showing the standard ranking until you open, save or hide a story; …" is gone); while the feed loads, the page renders a full-layout skeleton (`ForYouSkeleton`, `aria-busy`, `min-h-screen`, desktop and mobile variants) instead of a short placeholder, and the content wrapper has a `key`; the aim is to remove the layout shift on reload. No new `fetch`; nothing under `src/lib` changed |
+
+- Outside `docs/`, the only files that differ between `6705c86` and the release commit are #105's
+  three (`frontend/src/app/foryou/page.tsx`, `frontend/src/components/ForYouPersonalization.tsx`,
+  `frontend/tests/foryou-page.test.tsx`) and the root `README.md` (from #104). No `workers/`, `d1/`,
+  `wrangler.toml`, `package.json`, lockfile or `.github/` change, so `npm ci` used the same
+  lockfile as in review.
+- Merging: #105 had a `CC REVIEW` APPROVE on its exact head `01a145c` (comment 13:08Z,
+  [comment](https://github.com/Digvijay-Bhota/ai-news-intelligence/pull/105#issuecomment-7699947465)).
+  The review checked scope, the exact copy, no new network call, and the skeleton in a stand-in
+  layout (its local app server returned 500 on every route, so real layout shift was left for
+  production); `foryou-page.test.tsx` 17/17 (the first run hit a Vitest worker-start timeout, the
+  rerun passed), `foryou-ranking.test.ts` 34/34, typecheck, lint 0 errors, build and guard pass.
+  Its optional nit (an `aria-label` on a plain `div` is ignored by most screen readers;
+  `role="status"` would announce "Loading your feed") was not applied. The gate was checked once, at
+  13:35:00, and was met. #105 was BEHIND `main` (docs-only merges), so its branch was updated through
+  the API with `expected_head_sha` `01a145c` (new head `db12b0b5cd92a89b0d62cee64fdc97079ece71c7`, a
+  merge of `main` at `0fb1880`); its diff was identical (187 lines, `index` lines ignored, the same
+  3 files), both CIs passed on `db12b0b` (Frontend 1m44s, Workers 2m57s), and it was merged at
+  13:39:06 pinned with `--match-head-commit`. The squash commit has an empty body and no
+  `Co-Authored-By` trailer. CI on the merge commit: Frontend CI and Workers CI both succeeded (by
+  13:41:47).
+- Targets checked: `frontend/wrangler.toml` names Worker `frontend` with `BACKEND_API` →
+  `ai-news-intelligence`; `wrangler deploy --dry-run` listed only that service binding. Secret by
+  name: `HMAC_SECRET` (frontend).
+- Before deploy, frontend served `631a6020-1f57-4b3a-a66c-f8970fafecb8` and backend
+  `dfea6ffa-bbaf-4940-b0ad-5544a1df075f`, each at 100%; backend `/api/v1/health` returned HTTP 200.
+  The frontend version is the rollback target; the backend is not touched.
+- D1 recovery bookmark captured at 2026-12-14T13:41:52Z, before the deploy (no D1 change was
+  planned): `00000c4c-00000006-00005141-a513e6c0fc15af9c3353d24043872525` (not restored).
+- Timing: the deploy ran inside the minute 40 to 50 window, 18 minutes before the 14:00 cron.
+
+**Deployment**:
+
+| Step | Time (UTC) | Before | After |
+|---|---|---|---|
+| Frontend deploy (`wrangler deploy`, no `--env`) | 13:42:05 to 13:42:30 | `631a6020-1f57-4b3a-a66c-f8970fafecb8` | `79fcdcf7-df15-43fa-aff1-77433e4a0206` (100%) |
+| Backend deploy | — | `dfea6ffa-bbaf-4940-b0ad-5544a1df075f` | Not deployed; backend code unchanged |
+
+**Verification after deployment** (13:42 to 13:53; GET requests only; both browser scripts blocked
+every non-GET request and reported 0 blocked, so none was sent):
+
+- `wrangler deployments list`: frontend `79fcdcf7-df15-43fa-aff1-77433e4a0206` at 100%, backend
+  still `dfea6ffa-bbaf-4940-b0ad-5544a1df075f`.
+- `/`, `/events`, `/events/62951132…` and `/foryou`: HTTP 200 and **no `Set-Cookie`** (`curl -D`).
+  The server-rendered `/foryou` HTML contains the loading skeleton ("Loading your feed") and neither
+  cold-start text; the text appears after hydration.
+- **`/foryou`** (Chromium, light and dark at 390x844 and 1280x800, fresh context each time): **4 of
+  4 pass**. HTTP 200; exactly one paragraph starting "Your saves" and its text equals "Your saves,
+  hides and ranking profile stay in this browser." (compared exactly), and the old copy is absent;
+  20 Save and 20 Hide buttons, every visible one at least 44 px high (smallest 53x44). Save set
+  `aria-pressed` and wrote `ai_news_foryou_profile_v1`; Hide removed a story (20 to 19) and it
+  stayed hidden after a reload; with a profile the cold-start text was gone; **Reset removed the
+  key**, brought the cold-start text back and left no story Saved. No console errors, page errors,
+  failed requests or HTTP errors, no horizontal overflow. Requests on click, as in release 20: Save
+  sent 0; Hide sent 2 and Reset 1 (390 px) or 2 (1280 px), each a router prefetch `fetch` GET with
+  `rsc` headers (none to `/api/`, none non-GET, none an image); scrolling alone sent 2 (390 px) or
+  5 (1280 px) of the same.
+- **Layout shift on `/foryou`** (target 0.1 or less; one reading per case, from `PerformanceObserver`
+  `layout-shift` entries without recent input):
+
+  | Case | 390x844 (light, dark) | 1280x800 (light, dark) |
+  |---|---|---|
+  | First load | 0, 0 | 0, 0 |
+  | Reload, no stored profile | 0, 0 | 0, 0 |
+  | Reload with a stored profile (after Save and Hide) | 0, 0 | 0, 0 |
+  | Reload after Reset (no profile), after a 700 px scroll | 0, 0 | **0.176, 0.176** |
+
+  Release 20 recorded, on first load, 0 at 390 px and 0.068 at 1280 px, and on both of its
+  reloads 0.257 at 390 px and 0.176 at 1280 px. **The target is missed in 2 of the 16 readings**: the reload after Reset at 1280 px,
+  in light and dark, is 0.176. In my script that is the only reload done after scrolling (a 700 px
+  mouse wheel, the scroll-only request control) and the last one; I did not run a scrolled reload
+  with a profile or an unscrolled reload after Reset, so whether the scroll, the Reset state or the
+  order causes it was **not isolated**.
+- **Browser matrix for `/`, `/events` and the event page** (`browser-check.mjs`, Chromium, light and
+  dark at 390x844 and 1280x800, one run, 12 combinations): **3 of 12 passed. INCOMPLETE.**
+
+  | Route | Passed | Result |
+  |---|---|---|
+  | `/` | 0 of 4 | Every run logged HTTP 500 responses from the data routes (44 console messages "Failed to load resource … status of 500" over the four runs; "Failed to fetch topics" and "Failed to fetch sources"). The 0.3 (390 px) and 0.095 (1280 px) layout shift was measured in that error state and says nothing about the release |
+  | `/events` | 3 of 4 | Light 390, dark 390 and dark 1280 passed (layout shift 0.093, 0.094 and 0.015). Light 1280 failed with "7 images never loaded" (the three listed in the output are `loading="lazy"` images 9,802 to 12,920 px from the top) |
+  | Event page `62951132…` | 0 of 4 | "Event page hero is not a progressive frame (no hero image?)": the page returned HTTP 200 with 0 images and no console error, so the event used had no hero image (0 images counted) |
+
+- **Cause of the `/` failures: the KV daily write quota.** After the matrix, one GET of the backend
+  `/api/v1/health` returned HTTP 200, `healthy`, version `dfea6ffa`, 5 of 6 active sources healthy
+  and 1 breaker open (the same as in release 20). One GET each of the frontend `/api/topics` and
+  `/api/sources` returned HTTP 500 (`{"error":"Backend error: 500", …}`). A 20 s read-only
+  `wrangler tail ai-news-intelligence --format pretty` (the request was logged at about 13:52:58,
+  with one more `/api/topics` GET, again 500) showed `GET http://backend/api/v1/topics` followed by
+  `(error) Unhandled API Error: Error: KV put() limit exceeded for the day.` `/api/sources` returned
+  the same 500 but was not tailed. That is the Workers free-tier daily KV write limit, which resets
+  at 00:00 UTC. This release changed no backend code. When the quota was crossed, which writes used
+  it, and whether the requests of this release's own verification contributed were **not
+  investigated**.
+- The diagnosis added 3 GETs (health, topics, sources) and the tail request (topics). No D1 query
+  other than the Time Travel bookmark was run, no cron wait was needed (backend untouched), and no
+  `wrangler tail` was taken during a cron.
+- No D1 Time Travel restore and no rollback was performed.
+
+**Not verified** (this release is not fully verified until these are done):
+
+- `/` on production after this deploy: whether the Daily Briefing, lead card and story images load,
+  and its console errors, overflow and layout shift, because the data routes returned 500.
+- The event page hero (tile behind the image, image fade-in, `fetchpriority`, `alt`, credit and the
+  "Original: <host> ↗" label): the event used had no image in any run, and I did not try another
+  event with an `image_url`. Why that event had no image (image gone, or the page did not load its
+  data) was not investigated.
+- `/events` light 1280: the 7 images that never loaded are probably the timing race of my script
+  seen in releases 19 and 20 (a lazy image still inside the 1.8 s hold when measured), but it was
+  **not re-run** with a longer settle time, so it is unconfirmed.
+- The cause of the 0.176 layout shift on `/foryou` after Reset at 1280 px (see above).
+- Whether the KV quota was already exhausted before the deploy at 13:42.
+
+**Pending**: re-run the `/`, `/events` and event page matrix (with an event that has an
+`image_url`, picked just before the run) after the KV fix, and record the result in a follow-up.
+The KV fix itself is not part of this release.
+
+**Rollback** (not performed): `npx wrangler rollback
+631a6020-1f57-4b3a-a66c-f8970fafecb8 --name frontend -m "<reason>"` (E). The backend is untouched
+and no migration was applied; the profile in readers' browsers is plain `localStorage` and does not
+depend on this release.
+
+**Backlog**:
+
+- The KV daily write quota was exhausted on 2026-12-14, so public routes that must write their cache
+  entry (at least `/api/v1/topics`; `/api/sources` also failed) returned 500. Cause and fix are a
+  separate task.
+- `/foryou` layout shift after Reset at 1280 px (0.176 after a scroll), not isolated.
+- Hide and Reset on `/foryou` still trigger router prefetch GETs of event pages (as in release 20).
+- Optional: `role="status"` on the loading skeleton (review nit).
+
 Record each future release here in the same form.
