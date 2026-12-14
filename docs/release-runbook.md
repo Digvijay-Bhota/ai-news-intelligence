@@ -1881,4 +1881,114 @@ them. No migration was applied.
 - The home lead card shows the tile whenever its event has no image in the list; today's lead is
   such an event. The lead's image appears only when the event's best article stored one.
 
+### 2026-12-14 — release of `bf10efb246262a3bb6768ebd8b7338c50cfb4d8f` (release 19)
+
+Released the hero image progressive reveal from PR #98, together with the release 18 record (#97).
+Frontend only: no backend change, no migration, no D1 change. Workers CI and Frontend CI passed on
+the exact commit (push to `main`; build guard: 199 files). Deployed manually with Wrangler 3.114.17
+from a clean, locked worktree pinned to the exact commit, with `npm ci` and `npm run build` in
+`frontend/`. Times are UTC.
+
+**Source and pre-release state** (read-only unless noted):
+
+- Commit `bf10efb246262a3bb6768ebd8b7338c50cfb4d8f`. Merged to `main` since release 18
+  (`48f996f`), in order:
+
+  | PR | Merge commit | Change |
+  |---|---|---|
+  | #97 | `352fde2` | Docs only: release 18 record |
+  | #98 | `bf10efb` | Frontend only (8 files under `frontend/`): on the event page hero and the home lead card, the category tile stays behind the image and the image (`fetchpriority="high"`, still `loading="eager"`) fades in from `opacity-0` once loaded; an image that failed shows the tile. Other cards keep the image-only path with no tile underlay. The lead and hero tile is centered. The "Original: <host> ↗" label drops a leading `www.` (the link target is unchanged) |
+
+- Merging: #97 was merged after AGY's APPROVE on its head `6e6b1e5`, pinned to that head. #98 was
+  reviewed on its exact head `a5b875b` (`CC REVIEW`: approve, no blocking finding,
+  [comment](https://github.com/Digvijay-Bhota/ai-news-intelligence/pull/98#issuecomment-7690841590)),
+  was not behind, and was merged pinned to it. The squash commits have an empty body and no
+  `Co-Authored-By` trailer.
+- Review checks on #98 (all met): frontend only; no URL rewriting (the image URL is used as is),
+  no size parameters, no publisher special-casing (the `www.` strip is generic and changes only the
+  label); the tile shows while the image loads (hero and home lead) and on error; tile and image
+  are absolutely positioned in the fixed 16:9 frame and only opacity changes. Cached images: the
+  added tests covered `onLoad` and `onError` but not an image that finished before hydration. A
+  throwaway test (not committed) stubbed `complete`, `naturalWidth` and `currentSrc`: for both the
+  hero and the home lead, a cached image on a client render and an image already loaded before
+  `hydrateRoot` become `opacity-100` (no hydration warning), and an image that failed before
+  hydration drops to the tile. 10 of 10 passed, and the tests fail when the `useEffect` that checks
+  `img.complete` is disabled.
+- Local validation at the #98 head: lint (0 errors, 1 existing `<img>` warning in
+  `SourceChip.tsx`), typecheck, UI tests 4 files / 53 tests, unit tests 3 files / 36 tests. The full
+  suites were not run; CI stood in for them. The build ran on the release commit (guard: 199 files,
+  0 leaks).
+- `frontend/` at the release commit is identical to the reviewed #98 head (empty diff). Since
+  `352fde2`, `workers/`, `d1/`, every `wrangler.toml`, `package.json` and lockfile and `.github/` are
+  unchanged, so `npm ci` used the same lockfile as at the review.
+- Targets checked: `frontend/wrangler.toml` names Worker `frontend` with `BACKEND_API` →
+  `ai-news-intelligence`. Secret by name: `HMAC_SECRET` (frontend).
+- Before deploy, frontend served `baec1919-0986-4858-9938-0ae7f30a5806` and backend
+  `7fdb5ada-7382-4044-8998-a2d68c77cf3d`, each at 100%; the backend `/api/v1/health` was healthy.
+  The frontend version is the rollback target; the backend is not touched.
+- D1 recovery bookmark captured at 2026-12-14T07:40:26Z, before the deploy (no D1 change was
+  planned): `00000c3b-0000000c-00005141-609112e2a141a99f4ce9b32ec026e831` (not restored).
+- Timing: the deploy ran inside the minute 40 to 50 window.
+
+**Deployment**:
+
+| Step | Time (UTC) | Before | After |
+|---|---|---|---|
+| Frontend deploy (`wrangler deploy`, no `--env`) | 07:40:46 to 07:41:15 | `baec1919-0986-4858-9938-0ae7f30a5806` | `024cebc1-5395-4430-af31-5d79eecb36a6` (100%) |
+| Backend deploy | — | `7fdb5ada-7382-4044-8998-a2d68c77cf3d` | Not deployed; backend code unchanged |
+
+**Verification after deployment** (GET requests only; the browser run blocked every non-GET request
+and none was sent):
+
+- `wrangler deployments list`: frontend `024cebc1-5395-4430-af31-5d79eecb36a6` at 100%, backend
+  still `7fdb5ada-7382-4044-8998-a2d68c77cf3d`.
+- The six public routes (`/api/feed?limit=5`, `/api/events`, `/api/events/<hash>`,
+  `/api/articles/2992`, `/api/sources`, `/api/topics`) and the pages `/`, `/events`,
+  `/events/<hash>`, `/topics` and `/suggest`: HTTP 200 and **no `Set-Cookie`** (`curl -D`).
+- Browser check (Chromium, light and dark at 390x844 and 1280x800) of `/`, `/events` and the event
+  page `a91b7745…` ("AI Cyberattack Derailed by Video Games", from The Verge): **12 of 12** with no
+  console errors, page errors, failed requests or HTTP errors, no preload warnings, no horizontal
+  overflow and no broken image. Image requests to the allow-listed hosts were held for 1.8 s (still
+  real GETs) to sample the state before the image loads. The first run passed 10 of 12: the two
+  failures were `/` at 1280 px, "1 images never loaded". The cause was my script, not the page: a
+  lazy image requested near the end of the scroll was still inside the 1.8 s hold when I measured.
+  It failed in 3 runs with the hold and the original 1.5 s settle time, then passed in 4 later runs:
+  with no hold (2), with a 7 s settle time (1) and once more with the original settings (1), so it
+  is a timing race in the script. The four `/` combinations were then re-run with a 7 s settle
+  time and passed 4 of 4.
+- Event page hero (4 of 4 combinations): while the held request was pending, the tile was visible
+  (356x199 px at 390, 894x418 at 1280, opacity 1, `aria-hidden`) and the image was `opacity: 0` and
+  not complete; after loading it was `opacity: 1`, from the allow-listed host
+  `platform.theverge.com`, `loading="eager"`, `fetchpriority="high"`, with `alt` equal to the event
+  title and `Image: The Verge`. The link reads "Original: theverge.com ↗" (the href still points at
+  `www.theverge.com`), 44px tall, `target="_blank"`, `rel="noopener noreferrer"`. The same script run
+  against the previous frontend, before the deploy, failed on exactly these two points (hero not a
+  progressive frame, "Original: www.theverge.com").
+- `/` and `/events`: every story image loaded from an allow-listed host (21 on `/`, 30 on `/events`,
+  the 30 items with an `image_url`). None of them is a progressive frame: the `/events` cards keep
+  the image-only path by design, and today's home lead event has no image, so its card shows the
+  tile. The lead tile is centered (`align-items`, `justify-content` and `text-align` all center;
+  other tiles stay `flex-end`/start), measured at 390 and 1280 px. The lead's tile-behind-image
+  path therefore was not exercised on production; the unit tests cover it, and the event hero uses
+  the same component.
+- Layout shift (before and after scrolling): at most 0.025 on the event page, 0.001 on `/`, and
+  0.094 on `/events` at 390 px (0.093 in dark; 0 at 1280 px).
+- No cron wait was needed (backend untouched) and no D1 query was run.
+- No D1 Time Travel restore or rollback was required.
+
+**Rollback** (not needed): `npx wrangler rollback baec1919-0986-4858-9938-0ae7f30a5806 --name
+frontend -m "<reason>"` (E). The backend is untouched and no migration was applied.
+
+**Backlog** (none blocks the release):
+
+- With JavaScript off, or if hydration never runs, the hero and the home lead stay at `opacity-0`
+  and show only the tile (before #98 the hero image showed). The home page loads its stories
+  client-side, so only the event page hero is affected.
+- Layout shift on `/events` at 390 px (0.094) is under the 0.1 limit but close; it is the same
+  value as in release 18 and the cards there are not progressive frames, so it does not come from
+  this release. Its cause was not investigated.
+- The release 18 record says #94 is "Backend only" although it adds 5 type-only lines to
+  `frontend/src/types/index.ts`, and calls 667 lines the size of its diff "ignoring `index` lines"
+  (667 is the raw patch length; 659 without the 8 `index` lines).
+
 Record each future release here in the same form.
