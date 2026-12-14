@@ -21,7 +21,7 @@ export async function applyPublicRateLimit(
 }
 
 /**
- * Public limit for read-only cacheable GET routes. In-memory, per isolate, no D1/KV.
+ * Public limit for read-only GET routes (public and per-user). In-memory, per isolate, no D1/KV.
  * Writes must use applyPublicRateLimit / applyClientRateLimit (D1-backed).
  */
 export function applyPublicReadRateLimit(

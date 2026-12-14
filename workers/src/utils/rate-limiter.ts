@@ -47,7 +47,7 @@ export async function checkPublicRateLimit(
 }
 
 /**
- * Public rate limit for read-only cacheable GET routes: same client key (IP +
+ * Public rate limit for read-only GET routes (public and per-user): same client key (IP +
  * endpoint) and same configured window/maximum as checkPublicRateLimit, but
  * counted in isolate memory. No D1 and no KV operations. Limits are per isolate
  * (see memory-rate-limiter.ts). Never use this for routes that write.
