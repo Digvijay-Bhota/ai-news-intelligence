@@ -1,5 +1,5 @@
 /**
- * Best-effort in-memory rate limiter for public cacheable GET routes.
+ * Best-effort in-memory rate limiter for read-only GET routes (public and per-user).
  *
  * Zero D1 and zero KV operations per request. State lives in the memory of one
  * Worker isolate, so limits are PER ISOLATE, not global:
@@ -7,7 +7,7 @@
  *    so the effective limit across the fleet can be a multiple of the configured
  *    maximum.
  *  - State is lost whenever an isolate is recycled.
- * This is acceptable for read-only routes served from caches. Routes that write
+ * This is acceptable for read-only routes. Routes that write
  * (POST/PUT/PATCH/DELETE, internal APIs) keep the D1-backed limiter in
  * rate-limiter.ts, whose limits are exact and global.
  *
@@ -20,6 +20,11 @@
  * hit the oldest key (least recently seen, since a key is moved to the newest
  * position on every request) is evicted. Rejected requests are not counted, so
  * a flood does not grow any state.
+ *
+ * Key space: callers key by `<client IP>|<route template>` (see checkPublicReadRateLimit).
+ * The template is a literal in router.ts, never taken from the URL, so one client IP
+ * holds at most one key per limited route and cannot fill the map alone; filling it
+ * takes about MAX_KEYS / (number of limited routes) distinct IPs.
  */
 
 export const MEMORY_RATE_LIMIT_MAX_KEYS = 5000;
@@ -102,5 +107,5 @@ export class MemoryRateLimiter {
   }
 }
 
-/** Shared limiter for public GET routes (one per isolate). */
+/** Shared limiter for read-only GET routes (one per isolate). */
 export const publicReadLimiter = new MemoryRateLimiter();

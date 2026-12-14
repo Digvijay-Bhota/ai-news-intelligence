@@ -169,7 +169,7 @@ describe('router', () => {
   it.each([
     ['POST', '/api/v1/hide'],
     ['POST', '/api/v1/preferences'],
-    ['GET', '/api/v1/preferences'],
+    ['POST', '/api/v1/follows'],
   ])('%s %s keeps the D1-backed limiter', async (method, path) => {
     const { db, limiterSqls } = recordingDb();
     const env = createMockEnv({ DB: db, CACHE: createMockKVNamespace() });

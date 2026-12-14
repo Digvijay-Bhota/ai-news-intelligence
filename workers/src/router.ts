@@ -1287,14 +1287,14 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
     // Public API
     if (path === '/api/v1/feed/for-you' && request.method === 'GET') {
       const auth = await authenticate(request, env, false);
-      const rateInfo = await applyPublicRateLimit(request, '/api/v1/feed/for-you', env);
+      const rateInfo = applyPublicReadRateLimit(request, '/api/v1/feed/for-you', env);
       response = await handlePersonalizedFeed(request, env, auth);
       return applyCors(request, response, env, rateLimitHeaders(rateInfo));
     }
 
     if (path === '/api/v1/feed/since-last-seen' && request.method === 'GET') {
       const auth = await authenticate(request, env, false);
-      const rateInfo = await applyPublicRateLimit(request, '/api/v1/feed/since-last-seen', env);
+      const rateInfo = applyPublicReadRateLimit(request, '/api/v1/feed/since-last-seen', env);
       response = await handleSinceLastSeenFeed(request, env, auth);
       return applyCors(request, response, env, rateLimitHeaders(rateInfo));
     }
@@ -1334,7 +1334,7 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
 
     if (path === '/api/v1/preferences' && request.method === 'GET') {
       const auth = await authenticate(request, env, false);
-      const rateInfo = await applyPublicRateLimit(request, '/api/v1/preferences', env);
+      const rateInfo = applyPublicReadRateLimit(request, '/api/v1/preferences', env);
       response = await handleGetPreferences(request, env, auth);
       return applyCors(request, response, env, rateLimitHeaders(rateInfo));
     }
@@ -1348,7 +1348,7 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
 
     if (path === '/api/v1/saved' && request.method === 'GET') {
       const auth = await authenticate(request, env, false);
-      const rateInfo = await applyPublicRateLimit(request, '/api/v1/saved', env);
+      const rateInfo = applyPublicReadRateLimit(request, '/api/v1/saved', env);
       response = await handleGetSaved(request, env, auth);
       return applyCors(request, response, env, rateLimitHeaders(rateInfo));
     }
@@ -1386,7 +1386,7 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
 
     if (path === '/api/v1/follows' && request.method === 'GET') {
       const auth = await authenticate(request, env, false);
-      const rateInfo = await applyPublicRateLimit(request, '/api/v1/follows', env);
+      const rateInfo = applyPublicReadRateLimit(request, '/api/v1/follows', env);
       response = await handleGetFollows(request, env, auth);
       return applyCors(request, response, env, rateLimitHeaders(rateInfo));
     }
@@ -1407,7 +1407,7 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
 
     if (path === '/api/v1/community/profile' && request.method === 'GET') {
       const auth = await authenticate(request, env, false);
-      const rateInfo = await applyPublicRateLimit(request, '/api/v1/community/profile', env);
+      const rateInfo = applyPublicReadRateLimit(request, '/api/v1/community/profile', env);
       response = await handleGetCommunityProfile(request, env, auth);
       return applyCors(request, response, env, rateLimitHeaders(rateInfo));
     }
@@ -1511,7 +1511,7 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
       const evtIntelMatch = path.match(/^\/api\/v1\/events\/([a-zA-Z0-9_-]+)\/community\/intelligence$/);
       if (evtIntelMatch) {
         if (request.method === 'GET') {
-          const rateInfo = await applyPublicRateLimit(request, '/api/v1/events/:hash/community/intelligence', env);
+          const rateInfo = applyPublicReadRateLimit(request, '/api/v1/events/:hash/community/intelligence', env);
           const res = await comm.handleGetCommunityIntelligence(request, env, evtIntelMatch[1]);
           return applyCors(request, res, env, rateLimitHeaders(rateInfo));
         }
@@ -1520,7 +1520,7 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
       const evtCommMatch = path.match(/^\/api\/v1\/events\/([a-zA-Z0-9_-]+)\/community$/);
       if (evtCommMatch) {
         if (request.method === 'GET') {
-          const rateInfo = await applyPublicRateLimit(request, '/api/v1/events/:hash/community', env);
+          const rateInfo = applyPublicReadRateLimit(request, '/api/v1/events/:hash/community', env);
           response = await comm.handleGetCommunityPosts(request, env, evtCommMatch[1]);
           return applyCors(request, response, env, rateLimitHeaders(rateInfo));
         }
@@ -1536,7 +1536,7 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
       const postRepliesMatch = path.match(/^\/api\/v1\/community\/posts\/([a-zA-Z0-9_-]+)\/replies$/);
       if (postRepliesMatch) {
         if (request.method === 'GET') {
-          const rateInfo = await applyPublicRateLimit(request, '/api/v1/community/posts/:postId/replies', env);
+          const rateInfo = applyPublicReadRateLimit(request, '/api/v1/community/posts/:postId/replies', env);
           response = await comm.handleGetCommunityReplies(request, env, postRepliesMatch[1]);
           return applyCors(request, response, env, rateLimitHeaders(rateInfo));
         }
@@ -1597,7 +1597,7 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
       if (path === '/api/v1/community/me/interactions' && request.method === 'GET') {
         const auth = await authenticate(request, env, false);
         requireAuthenticatedUser(auth);
-        const rateInfo = await applyPublicRateLimit(request, '/api/v1/community/me/interactions', env);
+        const rateInfo = applyPublicReadRateLimit(request, '/api/v1/community/me/interactions', env);
         response = await comm.handleGetMyInteractions(request, env, auth);
         return applyCors(request, response, env, rateLimitHeaders(rateInfo));
       }
