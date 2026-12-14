@@ -23,6 +23,98 @@ interface FeedData {
   };
 }
 
+function SkeletonCard({ lead = false }: { lead?: boolean }) {
+  return (
+    <div>
+      <div
+        className={`flex flex-col overflow-hidden rounded-2xl border border-divider bg-surface shadow-sm ${
+          lead ? 'lg:flex-row' : ''
+        }`}
+      >
+        <div
+          className={`bg-skeleton shrink-0 ${
+            lead ? 'aspect-video w-full lg:aspect-auto lg:w-[46%] lg:min-h-[340px]' : 'aspect-video w-full'
+          }`}
+        />
+        <div className="flex flex-1 flex-col gap-3 p-5 sm:p-6">
+          <div className="h-6 bg-skeleton rounded w-4/5" />
+          <div className="h-6 bg-skeleton rounded w-3/5" />
+          <div className="space-y-2 pt-1">
+            <div className="h-4 bg-skeleton rounded w-full" />
+            <div className="h-4 bg-skeleton rounded w-11/12" />
+            <div className="h-4 bg-skeleton rounded w-3/4" />
+          </div>
+          <div className="mt-auto pt-4 flex items-center gap-3 border-t border-divider">
+            <div className="h-5 bg-skeleton rounded w-28" />
+          </div>
+        </div>
+      </div>
+      <div className="mt-1 flex items-center gap-2">
+        <div className="h-11 w-14 bg-skeleton rounded-md" />
+        <div className="h-11 w-14 bg-skeleton rounded-md" />
+      </div>
+    </div>
+  );
+}
+
+function SkeletonCompactRow() {
+  return (
+    <div className="py-3 first:pt-0">
+      <div className="px-3 py-3 space-y-2">
+        <div className="h-4 bg-skeleton rounded w-full" />
+        <div className="h-4 bg-skeleton rounded w-3/4" />
+        <div className="h-5 bg-skeleton rounded w-36 pt-1" />
+      </div>
+      <div className="mt-1 flex items-center gap-2">
+        <div className="h-11 w-14 bg-skeleton rounded-md" />
+        <div className="h-11 w-14 bg-skeleton rounded-md" />
+      </div>
+    </div>
+  );
+}
+
+function ForYouSkeleton() {
+  return (
+    <div
+      key="foryou-skeleton"
+      aria-busy="true"
+      aria-label="Loading your feed"
+      className="max-w-6xl mx-auto min-h-screen animate-pulse"
+    >
+      <div className="mb-8 h-14 border border-divider bg-skeleton rounded" />
+      <div className="mb-8 h-[78px] border border-divider bg-skeleton rounded" />
+      <div className="mb-8 h-4 bg-skeleton rounded w-44" />
+
+      {/* Matches desktop 2/3 lead + 1/3 sidebar so footer never enters initial viewport */}
+      <div className="hidden lg:grid lg:grid-cols-3 lg:gap-10 mb-12">
+        <div className="col-span-2">
+          <SkeletonCard lead />
+        </div>
+        <div className="col-span-1 flex flex-col border-l border-divider pl-6">
+          <div className="h-4 bg-skeleton rounded w-36 mb-4" />
+          <div className="flex flex-col divide-y divide-divider">
+            {[1, 2, 3, 4, 5].map(i => (
+              <SkeletonCompactRow key={i} />
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Matches mobile/tablet single-column stack */}
+      <div className="lg:hidden flex flex-col divide-y divide-divider">
+        <div className="pb-6">
+          <SkeletonCard lead />
+        </div>
+        {[1, 2, 3].map(i => (
+          <div key={i} className="py-6">
+            <SkeletonCard />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function ForYouPage() {
   const [feedData, setFeedData] = useState<FeedData | null>(null);
   const [catchUpItems, setCatchUpItems] = useState<PersonalizedFeedItem[] | null>(null);
@@ -106,22 +198,7 @@ export default function ForYouPage() {
     }
   };
 
-  if (loading) {
-    return (
-      <div className="max-w-6xl mx-auto py-8">
-        <div className="animate-pulse space-y-8">
-          <div className="h-4 bg-skeleton rounded w-32" />
-          <div className="h-10 bg-skeleton rounded w-2/3" />
-          <div className="h-4 bg-skeleton rounded w-full" />
-          <div className="h-4 bg-skeleton rounded w-5/6" />
-          <Divider className="my-8" />
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {[1,2,3,4].map(i => <div key={i} className="h-36 bg-skeleton rounded" />)}
-          </div>
-        </div>
-      </div>
-    );
-  }
+  if (loading) return <ForYouSkeleton />;
 
   if (error) {
     return (
@@ -157,7 +234,7 @@ export default function ForYouPage() {
   );
 
   return (
-    <div className="max-w-6xl mx-auto">
+    <div key="foryou-content" className="max-w-6xl mx-auto">
 
       {/* ── Since-Last-Seen Banner ───────────────────────────────── */}
       {!allCaughtUp && totalChanged > 0 && (
