@@ -201,7 +201,8 @@ describe('API read-time HTML entity decoding (local D1 & KV)', () => {
     );
   });
 
-  it('preserves existing KV cache keys and TTLs (feed 60s, event_detail and article_detail 300s)', async () => {
+  // Keys are unchanged. TTLs were raised from 60 s and 300 s: the free plan allows 1,000 KV writes a day (see FEED_CACHE_TTL_SECONDS in router.ts).
+  it('preserves existing KV cache keys and caches the feed for 600s, event_detail and article_detail for 900s', async () => {
     const now = Math.floor(Date.now() / 1000);
     await get('/api/v1/feed', env);
     await get(`/api/v1/events/${EVENT_HASH}`, env);
@@ -214,15 +215,15 @@ describe('API read-time HTML entity decoding (local D1 & KV)', () => {
     };
 
     const feedKey = generateCacheKey('feed', { limit: 20, offset: 0 });
-    expect(await ttl(feedKey)).toBeGreaterThanOrEqual(58);
-    expect(await ttl(feedKey)).toBeLessThanOrEqual(61);
+    expect(await ttl(feedKey)).toBeGreaterThanOrEqual(598);
+    expect(await ttl(feedKey)).toBeLessThanOrEqual(601);
 
     for (const key of [
       generateCacheKey('event_detail', { hash: EVENT_HASH }),
       generateCacheKey('article_detail', { id: 1 }),
     ]) {
-      expect(await ttl(key)).toBeGreaterThanOrEqual(298);
-      expect(await ttl(key)).toBeLessThanOrEqual(301);
+      expect(await ttl(key)).toBeGreaterThanOrEqual(898);
+      expect(await ttl(key)).toBeLessThanOrEqual(901);
     }
   });
 });
