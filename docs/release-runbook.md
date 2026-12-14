@@ -1991,4 +1991,132 @@ frontend -m "<reason>"` (E). The backend is untouched and no migration was appli
   `frontend/src/types/index.ts`, and calls 667 lines the size of its diff "ignoring `index` lines"
   (667 is the raw patch length; 659 without the 8 `index` lines).
 
+### 2026-12-14 — release of `6705c8603d57299439921e451a711695e4438aa3` (release 20)
+
+Released the browser-side personalization of `/foryou` (PR #100, frontend) and the in-memory rate
+limiter for per-user and community GET routes (PR #101, backend). No migration, no D1 schema
+change. Workers CI and Frontend CI passed on the exact commit (push to `main`; build guard: 199
+files). Deployed manually with Wrangler 3.114.17 from a clean, locked worktree pinned to the exact
+commit, with `npm ci` in `workers/` and `frontend/` and `npm run build` in `frontend/`. Times are
+UTC.
+
+**Source and pre-release state** (read-only unless noted):
+
+- Commit `6705c8603d57299439921e451a711695e4438aa3`. Merged to `main` since release 19
+  (`caedbf5`), in order:
+
+  | PR | Merge commit | Change |
+  |---|---|---|
+  | #100 | `01c3170` | Frontend only (6 files under `frontend/`): `/foryou` re-ranks the backend's list in the browser from what the reader opens, saves and hides. The profile lives in `localStorage` key `ai_news_foryou_profile_v1` (category and source weights with a 14-day half-life; caps of 16 categories, 40 sources, 100 saved and 100 hidden hashes; every storage call guarded). About one story in five comes from outside the top 2 categories ("Something different", never the lead). New local Save and Hide buttons on each story and a "Reset personalization" button, all with 44px targets and no API call of their own; before any tap the page says "Showing the standard ranking until you open, save or hide a story; what you do stays in this browser." |
+  | #101 | `6705c86` | Backend only (4 files under `workers/src/`, 2 test files): ten read-only GET routes move from the D1 rate limiter (`applyPublicRateLimit`) to the per-isolate memory limiter (`applyPublicReadRateLimit`): `/feed/for-you`, `/feed/since-last-seen`, `/preferences`, `/saved`, `/follows`, `/community/profile`, `/community/me/interactions`, `/events/:hash/community`, `/events/:hash/community/intelligence` and `/community/posts/:postId/replies`. Same key, same limits, same 429. Every state-changing route still uses the D1 limiter |
+
+- Merging: #100 had AGY's APPROVE on its head `e476c1a` (comment 09:06Z), was not behind `main`
+  and was merged pinned to it. #101 had AGY's APPROVE on its head `76d896c` (comment 09:32Z). The
+  single re-check at 09:35 failed with a GitHub API TLS timeout, so it was repeated at 09:39 and
+  found the approval; the head had not moved. After #100 merged, #101 was behind `main` (required
+  up to date); its branch was updated through the API with `expected_head_sha` (new head
+  `40efe8d`, a merge of `main` at `01c3170`), its own diff was identical (368 lines, `index`
+  lines ignored), both CIs passed on `40efe8d` (Frontend 1m53s, Workers 2m10s), and it was merged
+  pinned to it. The squash commits have an empty body and no `Co-Authored-By` trailer.
+- Since `caedbf5` only #100 and #101 touched `main`: nothing under `d1/`, no `wrangler.toml`,
+  `package.json`, lockfile or `.github/` change, so `npm ci` used the same lockfiles as in review.
+- Targets checked: `frontend/wrangler.toml` names Worker `frontend` with `BACKEND_API` →
+  `ai-news-intelligence`; `workers/wrangler.toml` has D1 `f174571c-041a-47aa-b59b-78e67b8fe176`
+  and no `[env.*]`. `wrangler deploy --dry-run` listed only KV `CACHE`, D1 `DB` and the `[vars]`.
+  Secrets by name: `HMAC_SECRET` (frontend), `GEMINI_API_KEY` and `HMAC_SECRET` (backend).
+- Before deploy, backend served `7fdb5ada-7382-4044-8998-a2d68c77cf3d` and frontend
+  `024cebc1-5395-4430-af31-5d79eecb36a6`, each at 100%. These are the rollback targets.
+- Baseline: backend `GET /api/v1/health` healthy. Pipeline jobs `5923` to `5926` completed, each
+  with `events_cache` 18 written and 0 failed, and 59, 127, 161 and 67 `d1_queries` (`5923` and
+  `5926` quiet, `5924` and `5925` busy).
+- D1 recovery bookmark captured at 2026-12-14T09:42:49Z, before the deploy (no D1 change was
+  planned): `00000c40-00000024-00005141-065d39a74b7104d4de99da5dee73b8c6` (not restored).
+- Timing: both deploys ran inside the minute 40 to 50 window, 12 to 14 minutes before the 10:00 cron.
+
+**Deployment**:
+
+| Step | Time (UTC) | Before | After |
+|---|---|---|---|
+| Backend deploy (`wrangler deploy`, no `--env`) | 09:45:52 to 09:46:05 | `7fdb5ada-7382-4044-8998-a2d68c77cf3d` | `dfea6ffa-bbaf-4940-b0ad-5544a1df075f` (100%) |
+| Frontend deploy | 09:46:57 to 09:47:21 | `024cebc1-5395-4430-af31-5d79eecb36a6` | `631a6020-1f57-4b3a-a66c-f8970fafecb8` (100%) |
+
+**Verification after deployment** (GET requests only; the browser runs blocked every non-GET
+request and none was sent):
+
+- `wrangler deployments list`: both versions above at 100%. Backend smoke before the frontend
+  deploy: `/api/v1/health` HTTP 200 / healthy on version `dfea6ffa`; `/api/v1/events`,
+  `/api/v1/events/<hash>`, `/api/v1/articles/2992`, `/api/v1/sources` and `/api/v1/topics` HTTP
+  200 with **no `Set-Cookie`**. `/api/v1/feed?limit=5` called directly returned HTTP 401: that
+  route calls `authenticate` and #101 did not change it; through the frontend, `/api/feed?limit=5`
+  returned HTTP 200 with no `Set-Cookie`. After the frontend deploy, the six public routes
+  (`/api/feed?limit=5`, `/api/events`, `/api/events/<hash>`, `/api/articles/2992`, `/api/sources`,
+  `/api/topics`) and the pages `/`, `/events`, `/events/<hash>`, `/foryou` and `/topics` all
+  returned HTTP 200 with **no `Set-Cookie`**.
+- **`rate_limit_logs` did not grow**: 468 rows (highest id 16852, newest 1797237237) before and
+  after 45 GETs through the frontend with one cookie jar, 5 each on `/api/follows`,
+  `/api/preferences`, `/api/saved`, `/api/v1/community/profile`,
+  `/api/v1/events/<hash>/community`, `/api/v1/community/posts/<postId>/replies`,
+  `/api/v1/community/me/interactions`, `/api/feed/for-you` and `/api/feed/since-last-seen` (all
+  HTTP 200; no POST, PUT or DELETE). `users` went from 316 to **317**: the one new anonymous row,
+  created by the first `/api/follows` request, which was also the only `Set-Cookie`
+  (`ai_news_user_id`). The event used had no community posts, so the replies calls used a
+  nonexistent post id (HTTP 200, empty). The browser runs came after this count and were not
+  counted; they use fresh cookie-less contexts. Each count query read about 1,250 D1 rows.
+- Browser check (Chromium, light and dark at 390x844 and 1280x800) of `/`, `/events` and the event
+  page `62951132…` ("Australian PM Meetings with AI Executives", The Next Web image): the first run
+  passed 9 of 12. The 3 failures were "images never loaded" on lazy images (`/events` light 390,
+  `/` dark 390, `/` light 1280), the same timing race of my script as in release 19, here with two
+  Chromium instances running at once. Re-run one by one with a 7 s settle time, the 3 passed. No
+  console errors, page errors, failed requests or HTTP errors, no horizontal overflow, no broken
+  image. Event page hero (4 of 4): the tile was visible and the image `opacity: 0` until it loaded,
+  `loading="eager"`, `alt` equal to the title, `Image: The Next Web`, "Original: thenextweb.com ↗".
+  Layout shift: at most 0.094 on `/events` at 390 px (0.093 on the re-run), 0.01 on the event page,
+  0.001 on `/`.
+- **`/foryou`** (4 of 4 after a script fix; fresh context each time, no profile). The first run
+  passed 0 of 4 because of my script: it measured the hidden desktop or mobile copy of each story
+  (the page renders both layouts and CSS hides one, so every story is in the DOM twice; those
+  copies are 0x0) and clicked right after scrolling, so scroll-triggered prefetches landed in the
+  click window. Results of the corrected run: HTTP 200; the cold-start explanation was visible; 20
+  Save and 20 Hide buttons, and with Reset, every visible one at least **44 px** high (smallest
+  53 px wide); Save set
+  `aria-pressed` and wrote `ai_news_foryou_profile_v1`; Hide removed the story (20 to 19) and
+  survived a reload; the cold-start text was gone with a profile and back after **Reset, which
+  removed the key** and left no story Saved. No console errors, page errors, failed requests or
+  HTTP errors, no horizontal overflow.
+- **Requests on click, not strictly zero**: **Save sent 0 requests.** Hide sent 2 (390 px) or 3
+  (1280 px) and Reset 1 or 3, each a `fetch` GET with the router's `rsc` headers to
+  `/events/<hash>` (Next link prefetch of cards that enter the viewport after the list shifts).
+  None went to `/api/`, none was a non-GET, none was an image. Scrolling alone, with no click,
+  produced 1 to 4 of the same prefetches. So the requests follow the list moving under the
+  viewport, not an API call made by Save, Hide or Reset; I did not trace each prefetch to the
+  render that caused it.
+- **Layout shift on `/foryou`**, first load: 0 at 390 px, 0.068 at 1280 px. After a reload it is
+  **0.257 at 390 px** (the known pre-existing value) and 0.176 at 1280 px, the same with and
+  without a stored profile. Not fixed.
+- **Cron job `5927`** (10:00:07Z to 10:02:16Z, 129 s, the first after the deploy): `completed`, no
+  `error_message`, no `failed_stage`, `events_cache` **18 shapes, 18 written, 0 failed**.
+  `d1_queries` was **191**, not near the quiet run's 58 to 67: it was a busy run (4 articles
+  processed, 4 briefs generated, 22 external subrequests), like `5925` (3 articles, 161), so it
+  says nothing about the effect of this release. `/api/v1/health` returned HTTP 200 / healthy on
+  `dfea6ffa` (5 of 6 sources healthy, 1 breaker open, as before). No `wrangler tail` was taken.
+- No D1 Time Travel restore or rollback was required.
+
+**Rollback** (not needed): the frontend first, then the backend (E):
+`npx wrangler rollback 024cebc1-5395-4430-af31-5d79eecb36a6 --name frontend -m "<reason>"` and
+`npx wrangler rollback 7fdb5ada-7382-4044-8998-a2d68c77cf3d --name ai-news-intelligence -m
+"<reason>"`. The two changes do not depend on each other and no migration was applied. The
+profile in readers' browsers is plain `localStorage` and is simply ignored by the old frontend.
+
+**Backlog** (none blocks the release):
+
+- Hide and Reset on `/foryou` trigger router prefetch GETs of event pages, so "zero network
+  requests on click" holds for Save and for API calls only. AGY's stub-backend run reported zero
+  calls on Save, Hide and Reset; why production differs was not investigated.
+- Layout shift on `/foryou` after a reload: 0.257 at 390 px and 0.176 at 1280 px, both above the
+  0.1 limit. The 390 px value predates this release; its cause was not investigated.
+- The `d1_queries` effect of #101 on the cron cannot be read from a busy run. The per-user GETs
+  still write the `users` table (`getOrCreateUser`, at most one update per user every 5 minutes),
+  which #101 leaves as it is.
+- Layout shift on `/events` at 390 px (0.093 to 0.094) is the same value as in releases 18 and 19.
+
 Record each future release here in the same form.
