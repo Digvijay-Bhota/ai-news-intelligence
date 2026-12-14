@@ -188,6 +188,7 @@ export function BriefingStoryCard({ story, lead = false, position }: { story: Br
       category={story.category}
       headingLevel={lead ? 'h2' : 'h3'}
       lead={lead}
+      highFetchPriority={lead}
       showMediaCaption={lead}
       eyebrow={<StoryMetaRow story={story} lead={lead} position={position} />}
       original={

@@ -5,7 +5,7 @@
  */
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, within, cleanup } from '@testing-library/react';
+import { render, screen, within, cleanup, fireEvent } from '@testing-library/react';
 import { env } from 'cloudflare:workers';
 import EventPage from '../src/app/events/[hash]/page';
 import { detail } from './fixtures/dailyBriefing';
@@ -113,13 +113,25 @@ describe('Event detail page — stored brief', () => {
       },
     ];
     const { container, unmount } = await renderPage(withImage);
-    const heroImg = container.querySelector('img[src="https://platform.theverge.com/uploads/ibm.jpg"]');
+    const heroImg = container.querySelector('img[src="https://platform.theverge.com/uploads/ibm.jpg"]')!;
     expect(heroImg).toBeInTheDocument();
     expect(heroImg).toHaveAttribute('alt', withImage.data.event.title);
     expect(heroImg).toHaveAttribute('loading', 'eager');
+    expect(heroImg).toHaveAttribute('fetchpriority', 'high');
     expect(heroImg).toHaveAttribute('decoding', 'async');
+    expect(heroImg).toHaveClass('opacity-0');
+    const underlay = screen.getByTestId('event-hero-placeholder');
+    expect(underlay).toHaveAttribute('data-category', 'science');
+    expect(underlay).toHaveAttribute('aria-hidden', 'true');
+    expect(underlay).toHaveClass('items-center', 'justify-center');
+    fireEvent.load(heroImg);
+    expect(heroImg).toHaveClass('opacity-100');
     expect(screen.getByTestId('event-hero-credit')).toHaveTextContent('Image: Verge Staff');
-    expect(screen.getByRole('link', { name: /Original: www\.theverge\.com/ })).toHaveAttribute('href', 'https://www.theverge.com/ibm-story');
+    expect(screen.getByRole('link', { name: /Original: theverge\.com/ })).toHaveAttribute('href', 'https://www.theverge.com/ibm-story');
+
+    fireEvent.error(heroImg);
+    expect(container.querySelector('img[src="https://platform.theverge.com/uploads/ibm.jpg"]')).toBeNull();
+    expect(screen.getByTestId('event-hero-placeholder')).not.toHaveAttribute('aria-hidden');
     unmount();
 
     const nullCredit = detail('e1', {}, { category: 'science' });

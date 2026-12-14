@@ -36,7 +36,8 @@ export function imageLinkHostname(url: string | null | undefined): string | null
   const safeUrl = httpArticleUrl(url);
   if (!safeUrl) return null;
   try {
-    return new URL(safeUrl).hostname || null;
+    const hostname = new URL(safeUrl).hostname.replace(/^www\./i, '');
+    return hostname || null;
   } catch {
     return null;
   }

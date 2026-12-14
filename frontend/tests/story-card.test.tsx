@@ -157,10 +157,11 @@ describe('EventCard', () => {
     expect(screen.getByText('Critical Update')).toHaveClass('text-developing');
   });
 
-  it('keeps the lead variant on the same card', () => {
+  it('keeps the lead variant on the same card with centered tile content', () => {
     renderEvent({ lead: true });
     expect(screen.getByRole('heading', { level: 2, name: 'Event headline' })).toBeInTheDocument();
-    expect(screen.getByTestId('story-card-placeholder')).toBeInTheDocument();
+    const tile = screen.getByTestId('story-card-placeholder');
+    expect(tile).toHaveClass('items-center', 'justify-center');
   });
 
   it('keeps the compact variant as a light list row without an image area', () => {
@@ -213,9 +214,10 @@ describe('EventCard', () => {
     const img = container.querySelector('img');
     expect(img).toHaveAttribute('src', IMAGE_URL);
     expect(img).toHaveAttribute('loading', 'eager');
+    expect(img).not.toHaveAttribute('fetchpriority');
     expect(img).toHaveAttribute('decoding', 'async');
     expect(screen.getByTestId('story-card-credit')).toHaveTextContent('Image: Verge Photo Desk');
-    const origLink = screen.getByRole('link', { name: /Original: www\.theverge\.com/ });
+    const origLink = screen.getByRole('link', { name: /Original: theverge\.com/ });
     expect(origLink).toHaveAttribute('href', 'https://www.theverge.com/story');
     expect(origLink).toHaveAttribute('target', '_blank');
     expect(origLink).toHaveAttribute('rel', 'noopener noreferrer');

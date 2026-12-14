@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { categoryKey, categoryStyle } from '../lib/categories';
 import { httpsImageUrl, imageLinkHostname, type ResolvedStoryImage } from '../lib/storyMedia';
@@ -19,6 +19,8 @@ interface StoryMediaPlateProps {
   variant?: 'card' | 'hero';
   /** Hint eager loading for above-the-fold hero and lead card imagery. */
   priority?: boolean;
+  /** Apply fetchpriority="high" and keep the category tile behind the image while loading. */
+  highFetchPriority?: boolean;
 }
 
 export function StoryMediaPlate({
@@ -30,12 +32,37 @@ export function StoryMediaPlate({
   alt = '',
   variant = 'card',
   priority = false,
+  highFetchPriority = false,
 }: StoryMediaPlateProps) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
   const url = httpsImageUrl(image?.url);
   const showImage = url !== null && failedUrl !== url;
-  const style = categoryStyle(category);
   const isHero = variant === 'hero';
+  const progressive = isHero || highFetchPriority;
+  const isLoaded = showImage && (!progressive || loadedUrl === url);
+  const showTile = !showImage || progressive;
+  const style = categoryStyle(category);
+
+  useEffect(() => {
+    if (!progressive || !url) return;
+    const img = imgRef.current;
+    if (!img || !img.complete) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      if (img.naturalWidth > 0) {
+        setLoadedUrl(url);
+      } else if (img.currentSrc) {
+        setFailedUrl(url);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [progressive, url]);
+
   const credit = showImage && showCaption
     ? (image?.credit?.trim() || (isHero ? image?.sourceName?.trim() : null) || null)
     : null;
@@ -49,29 +76,40 @@ export function StoryMediaPlate({
         lead ? 'lg:aspect-auto lg:h-full lg:min-h-[16rem]' : ''
       }`;
 
+  const tileAlignment = lead || isHero ? 'items-center justify-center text-center' : 'items-end';
+
   const frameContent = (
     <div className={frameClass}>
-      {showImage ? (
-        // eslint-disable-next-line @next/next/no-img-element -- publisher-hosted image on an approved host; next/image is not configured for them
-        <img
-          src={url}
-          alt={isHero ? alt : ''}
-          loading={priority ? 'eager' : 'lazy'}
-          decoding="async"
-          onError={() => setFailedUrl(url)}
-          className="absolute inset-0 h-full w-full object-cover"
-        />
-      ) : (
+      {showTile && (
         <div
+          aria-hidden={showImage ? true : undefined}
           data-testid={isHero ? 'event-hero-placeholder' : 'story-card-placeholder'}
           data-category={categoryKey(category)}
-          className={`story-tile absolute inset-0 flex items-end ${isHero ? 'p-5 sm:p-6' : 'p-4'}`}
+          className={`story-tile absolute inset-0 flex ${tileAlignment} ${isHero ? 'p-5 sm:p-6' : 'p-4'}`}
           style={{ '--tile-h': style.hue, '--tile-h2': (style.hue + 24) % 360 } as React.CSSProperties}
         >
           <span className="font-sans text-xs font-semibold uppercase tracking-[0.14em] opacity-80">
             {style.label}
           </span>
         </div>
+      )}
+      {showImage && (
+        // eslint-disable-next-line @next/next/no-img-element -- publisher-hosted image on an approved host; next/image is not configured for them
+        <img
+          ref={imgRef}
+          src={url}
+          alt={isHero ? alt : ''}
+          loading={priority ? 'eager' : 'lazy'}
+          fetchPriority={progressive ? 'high' : undefined}
+          decoding="async"
+          onLoad={() => setLoadedUrl(url)}
+          onError={() => setFailedUrl(url)}
+          className={`absolute inset-0 h-full w-full object-cover ${
+            progressive
+              ? `transition-opacity duration-300 motion-reduce:transition-none ${isLoaded ? 'opacity-100' : 'opacity-0'}`
+              : ''
+          }`}
+        />
       )}
     </div>
   );

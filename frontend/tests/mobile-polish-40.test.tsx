@@ -89,7 +89,11 @@ describe('storyMedia helpers', () => {
     expect(eventSummaryImage({ image_url: null, image_credit: null, image_link: null })).toBeNull();
     expect(eventSummaryImage({})).toBeNull();
     expect(eventSummaryImage({ image_url: 'http://bad.example/a.jpg' })).toBeNull();
-    expect(imageLinkHostname('https://www.theverge.com/2026/12/a')).toBe('www.theverge.com');
+    expect(imageLinkHostname('https://www.theverge.com/2026/12/a')).toBe('theverge.com');
+    expect(imageLinkHostname('https://WWW.TheVerge.com/2026/12/a')).toBe('theverge.com');
+    expect(imageLinkHostname('https://www2.example.com/a')).toBe('www2.example.com');
+    expect(imageLinkHostname('https://news.ycombinator.com/item?id=1')).toBe('news.ycombinator.com');
+    expect(imageLinkHostname('https://www./')).toBeNull();
     expect(imageLinkHostname('javascript:alert(1)')).toBeNull();
   });
 
