@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
-import { EventCard } from '../../components/EventCard';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { ForYouStory, PersonalizationBar } from '../../components/ForYouPersonalization';
 import type { PersonalizedFeedItem } from '../../types';
+import { emptyProfile, isColdStart, rankForYou, recordSignal, type ForYouProfile, type RankedEntry, type SignalKind } from '../../lib/foryouRanking';
+import { clearProfile, loadProfile, saveProfile } from '../../lib/foryouProfile';
 import { SectionLabel, Divider } from '../../components/Foundations';
 import Link from 'next/link';
 
@@ -28,6 +30,11 @@ export default function ForYouPage() {
   const [loading, setLoading] = useState(true);
   const [markingCaughtUp, setMarkingCaughtUp] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The stored profile is read once per visit. `ranking` is the snapshot the feed is ordered
+  // by, so a tap never reshuffles the list under the reader; `profile` is the live profile that
+  // is saved, and its hidden stories leave the list at once. Reset replaces both.
+  const [ranking, setRanking] = useState(() => ({ profile: loadProfile(), now: Date.now() }));
+  const [profile, setProfile] = useState<ForYouProfile>(ranking.profile);
 
   useEffect(() => {
     async function loadFeed() {
@@ -64,6 +71,24 @@ export default function ForYouPage() {
       });
     } catch { /* silent */ }
   }, []);
+
+  const handleSignal = (kind: SignalKind, item: PersonalizedFeedItem) => {
+    const next = recordSignal(profile, kind, item, Date.now());
+    saveProfile(next);
+    setProfile(next);
+  };
+
+  const handleReset = () => {
+    clearProfile();
+    const fresh = emptyProfile();
+    setProfile(fresh);
+    setRanking({ profile: fresh, now: Date.now() });
+  };
+
+  const rankedFeed = useMemo(
+    () => rankForYou(feedData?.items ?? [], { ...ranking.profile, hidden: profile.hidden }, ranking.now),
+    [feedData, ranking, profile.hidden],
+  );
 
   const handleMarkCaughtUp = async () => {
     setMarkingCaughtUp(true);
@@ -106,7 +131,6 @@ export default function ForYouPage() {
     );
   }
 
-  const items = feedData?.items ?? [];
   const meta = feedData?.meta;
   const hasFollows = meta?.user_has_follows ?? false;
   const isFallback = meta?.fallback_applied ?? false;
@@ -115,8 +139,22 @@ export default function ForYouPage() {
   const allCaughtUp = meta?.all_caught_up ?? true;
   const totalChanged = unreadCount + updatedCount;
 
-  const displayItems = activeTab === 'catch-up' && catchUpItems ? catchUpItems : items;
-  const [lead, ...rest] = displayItems;
+  const hidden = new Set(profile.hidden);
+  const saved = new Set(profile.saved);
+  const catchUpEntries: RankedEntry<PersonalizedFeedItem>[] = (catchUpItems ?? [])
+    .filter(item => !hidden.has(item.hash))
+    .map(item => ({ item, label: null, exploratory: false }));
+  const displayEntries = activeTab === 'catch-up' && catchUpItems ? catchUpEntries : rankedFeed;
+  const [lead, ...rest] = displayEntries;
+  const story = (entry: RankedEntry<PersonalizedFeedItem>, extra: { compact?: boolean; lead?: boolean } = {}) => (
+    <ForYouStory
+      entry={entry}
+      saved={saved.has(entry.item.hash)}
+      onMarkRead={handleMarkRead}
+      onSignal={handleSignal}
+      {...extra}
+    />
+  );
 
   return (
     <div className="max-w-6xl mx-auto">
@@ -197,6 +235,9 @@ export default function ForYouPage() {
         </div>
       )}
 
+      {/* ── Personalization: one-line explanation + Reset ───────── */}
+      <PersonalizationBar cold={isColdStart(profile)} onReset={handleReset} />
+
       {/* ── Section label ────────────────────────────────────────── */}
       <div className="mb-8">
         <SectionLabel>
@@ -208,7 +249,7 @@ export default function ForYouPage() {
         </SectionLabel>
       </div>
 
-      {displayItems.length === 0 ? (
+      {displayEntries.length === 0 ? (
         <p className="font-sans text-sm text-slate italic">No events to display.</p>
       ) : (
         <>
@@ -217,16 +258,7 @@ export default function ForYouPage() {
             {/* Lead story takes 2/3 */}
             {lead && (
               <div className="col-span-2">
-                <EventCard
-                  key={lead.hash || `ev-${lead.id}`}
-                  event={lead}
-                  rankReasons={lead.rank_reasons}
-                  briefVersion={lead.brief_version}
-                  score={lead.score}
-                  sinceLastSeen={lead.since_last_seen}
-                  onMarkRead={handleMarkRead}
-                  lead
-                />
+                {story(lead, { lead: true })}
               </div>
             )}
 
@@ -237,17 +269,9 @@ export default function ForYouPage() {
                   Latest Developments
                 </div>
                 <div className="flex flex-col divide-y divide-divider">
-                  {rest.slice(0, 5).map(item => (
-                    <div key={item.hash || `ev-${item.id}`} className="py-3 first:pt-0">
-                      <EventCard
-                        event={item}
-                        rankReasons={item.rank_reasons}
-                        briefVersion={item.brief_version}
-                        score={item.score}
-                        sinceLastSeen={item.since_last_seen}
-                        onMarkRead={handleMarkRead}
-                        compact
-                      />
+                  {rest.slice(0, 5).map(entry => (
+                    <div key={entry.item.hash || `ev-${entry.item.id}`} className="py-3 first:pt-0">
+                      {story(entry, { compact: true })}
                     </div>
                   ))}
                 </div>
@@ -263,16 +287,8 @@ export default function ForYouPage() {
                 More Intelligence
               </div>
               <div className="grid grid-cols-2 xl:grid-cols-3 gap-6">
-                {rest.slice(5).map(item => (
-                  <EventCard
-                    key={item.hash || `ev-${item.id}`}
-                    event={item}
-                    rankReasons={item.rank_reasons}
-                    briefVersion={item.brief_version}
-                    score={item.score}
-                    sinceLastSeen={item.since_last_seen}
-                    onMarkRead={handleMarkRead}
-                  />
+                {rest.slice(5).map(entry => (
+                  <div key={entry.item.hash || `ev-${entry.item.id}`}>{story(entry)}</div>
                 ))}
               </div>
             </div>
@@ -282,28 +298,12 @@ export default function ForYouPage() {
           <div className="lg:hidden flex flex-col divide-y divide-divider">
             {lead && (
               <div className="pb-6">
-                <EventCard
-                  key={lead.hash || `ev-${lead.id}`}
-                  event={lead}
-                  rankReasons={lead.rank_reasons}
-                  briefVersion={lead.brief_version}
-                  score={lead.score}
-                  sinceLastSeen={lead.since_last_seen}
-                  onMarkRead={handleMarkRead}
-                  lead
-                />
+                {story(lead, { lead: true })}
               </div>
             )}
-            {rest.map(item => (
-              <div key={item.hash || `ev-${item.id}`} className="py-6">
-                <EventCard
-                  event={item}
-                  rankReasons={item.rank_reasons}
-                  briefVersion={item.brief_version}
-                  score={item.score}
-                  sinceLastSeen={item.since_last_seen}
-                  onMarkRead={handleMarkRead}
-                />
+            {rest.map(entry => (
+              <div key={entry.item.hash || `ev-${entry.item.id}`} className="py-6">
+                {story(entry)}
               </div>
             ))}
           </div>
