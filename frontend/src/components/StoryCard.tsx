@@ -31,6 +31,8 @@ export interface StoryCardProps {
   lead?: boolean;
   /** Show media caption (credit / original link); defaults true, false for compact event cards. */
   showMediaCaption?: boolean;
+  /** Opt-in high fetch priority and tile-underlay fade-in (home lead card only). */
+  highFetchPriority?: boolean;
   onTitleClick?: () => void;
 }
 
@@ -53,6 +55,7 @@ export function StoryCard({
   headingLevel = 'h2',
   lead = false,
   showMediaCaption = true,
+  highFetchPriority = false,
   onTitleClick,
 }: StoryCardProps) {
   const Heading = headingLevel;
@@ -69,6 +72,7 @@ export function StoryCard({
         category={category}
         lead={lead}
         priority={lead}
+        highFetchPriority={highFetchPriority}
         showCaption={showMediaCaption}
       />
 

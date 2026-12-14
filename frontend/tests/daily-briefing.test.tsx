@@ -148,24 +148,34 @@ describe('BriefingStoryCard', () => {
     const { container } = render(<BriefingStoryCard story={story} position={1} lead />);
 
     expect(screen.getByRole('heading', { name: story.title })).toBeInTheDocument();
-    const img = container.querySelector(`img[src="${imageUrl}"]`);
+    const img = container.querySelector(`img[src="${imageUrl}"]`)!;
     expect(img).toBeInTheDocument();
     expect(img).toHaveAttribute('loading', 'eager');
+    expect(img).toHaveAttribute('fetchpriority', 'high');
     expect(img).toHaveAttribute('decoding', 'async');
+    expect(img).toHaveClass('opacity-0');
+
+    const tile = screen.getByTestId('story-card-placeholder');
+    expect(tile).toHaveClass('items-center', 'justify-center');
+    expect(tile).toHaveAttribute('aria-hidden', 'true');
+
+    fireEvent.load(img);
+    expect(img).toHaveClass('opacity-100');
+
     expect(screen.getByTestId('story-card-credit')).toHaveTextContent('Image: Verge Photo Desk');
-    const originalLink = screen.getByRole('link', { name: /Original: www\.theverge\.com/ });
+    const originalLink = screen.getByRole('link', { name: /Original: theverge\.com/ });
     expect(originalLink).toHaveAttribute('href', 'https://www.theverge.com/story');
     expect(originalLink).toHaveAttribute('target', '_blank');
     expect(originalLink).toHaveAttribute('rel', 'noopener noreferrer');
     expect(originalLink.className).toContain('min-h-[44px]');
 
-    fireEvent.error(img!);
+    fireEvent.error(img);
     expect(container.querySelector('img')).toBeNull();
     expect(screen.queryByTestId('story-card-credit')).not.toBeInTheDocument();
     expect(screen.getByTestId('story-card-placeholder')).toBeInTheDocument();
   });
 
-  it('loads compact non-lead BriefingStoryCard lazily with image only (no credit caption)', () => {
+  it('loads compact non-lead BriefingStoryCard lazily with image only (no credit caption or fetchpriority)', () => {
     const imageUrl = 'https://platform.theverge.com/uploads/2026/10/photo.jpg';
     const d = recentDetail('e2');
     d.data.articles[0] = {
@@ -178,7 +188,9 @@ describe('BriefingStoryCard', () => {
     const { container } = render(<BriefingStoryCard story={toBriefingStory(d.data)} position={2} />);
     const img = container.querySelector(`img[src="${imageUrl}"]`);
     expect(img).toHaveAttribute('loading', 'lazy');
+    expect(img).not.toHaveAttribute('fetchpriority');
     expect(img).toHaveAttribute('decoding', 'async');
+    expect(screen.queryByTestId('story-card-placeholder')).not.toBeInTheDocument();
     expect(screen.queryByTestId('story-card-credit')).not.toBeInTheDocument();
     expect(screen.queryByText(/Original:/)).not.toBeInTheDocument();
   });
