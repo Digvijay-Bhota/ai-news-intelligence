@@ -838,6 +838,15 @@ async function handleHide(request: Request, env: Env, auth: AuthContext): Promis
   return success(hidden, 201, PRIVATE_NO_CACHE_HEADERS);
 }
 
+/** Cap lead-image lookups per page so ?limit=50 cannot scale D1 image row reads past a 20-item page. */
+const MAX_FEED_LEAD_IMAGE_IDS = 20;
+
+/** Attaches lead image fields (same batched selection rule as /api/v1/events) to paginated feed items. */
+async function withEventLeadImages<T extends { items: { id: number }[] }>(env: Env, result: T): Promise<T> {
+  const images = await loadLeadImages(env, result.items.slice(0, MAX_FEED_LEAD_IMAGE_IDS).map(item => item.id));
+  return { ...result, items: attachLeadImages(result.items, images) };
+}
+
 async function handlePersonalizedFeed(request: Request, env: Env, auth: AuthContext): Promise<Response> {
   const userId = requireAuthenticatedUser(auth);
   const url = new URL(request.url);
@@ -859,7 +868,7 @@ async function handlePersonalizedFeed(request: Request, env: Env, auth: AuthCont
   const db = createDbClient(env);
   await db.getOrCreateUser(userId);
   const now = Math.floor(Date.now() / 1000);
-  const result = await db.getPersonalizedFeedEvents(userId, now, { limit, offset });
+  const result = await withEventLeadImages(env, await db.getPersonalizedFeedEvents(userId, now, { limit, offset }));
 
   return success(result, 200, PRIVATE_NO_CACHE_HEADERS);
 }
@@ -884,7 +893,7 @@ async function handleSinceLastSeenFeed(request: Request, env: Env, auth: AuthCon
 
   const db = createDbClient(env);
   const now = Math.floor(Date.now() / 1000);
-  const result = await db.getSinceLastSeenEvents(userId, now, { limit, offset });
+  const result = await withEventLeadImages(env, await db.getSinceLastSeenEvents(userId, now, { limit, offset }));
 
   return success(result, 200, PRIVATE_NO_CACHE_HEADERS);
 }

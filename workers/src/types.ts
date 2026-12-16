@@ -274,6 +274,12 @@ export interface PersonalizedFeedItem {
   description: string | null;
   severity: string;
   freshness: string;
+  /** Derived from the event's title (utils/categories.ts, matching /api/v1/events), or null. */
+  category?: string | null;
+  /** Lead image of the event (same selection rule as /api/v1/events), or null when none. */
+  image_url?: string | null;
+  image_credit?: string | null;
+  image_link?: string | null;
   article_count: number;
   source_count: number;
   started_at: number | null;

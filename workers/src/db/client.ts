@@ -5,6 +5,7 @@
 import type { HealthSnapshot } from '../utils/health';
 import type { Env, ArticleRaw, Source, Topic, Event, PipelineJob, AiJob, DedupHash, SourceHealth, User, UserFollow, FollowTargetType, UserPreference, SavedArticle, HiddenStory, PipelineToken, EventBriefRow, EventNarrativeDeltaRow, EventClaimComparisonRow, PersonalizedFeedItem, PersonalizedFeedResult, UserEventRead, SinceLastSeenFeedResult, SinceLastSeenInfo, UserProfile } from '../types';
 import { getEventFreshness } from '../utils/freshness';
+import { eventCategory } from '../utils/categories';
 import { capSeverity } from '../utils/severity';
 import { RankingEvent, FollowContext, rankEvents, RankingFreshness } from '../utils/ranking';
 import { evaluateEventDelta } from '../utils/change-engine';
@@ -1524,6 +1525,7 @@ export class DbClient {
       description: r.event.description,
       severity: r.event.severity ?? 'info',
       freshness: r.event.freshness,
+      category: eventCategory(r.event.title),
       article_count: r.event.article_count,
       source_count: r.event.source_count,
       started_at: r.event.started_at,
@@ -1749,6 +1751,7 @@ export class DbClient {
           description: r.description,
           severity: capSeverity(r.severity ?? 'info', r.source_count),
           freshness,
+          category: eventCategory(r.title),
           article_count: r.article_count,
           source_count: r.source_count,
           started_at: r.started_at,
