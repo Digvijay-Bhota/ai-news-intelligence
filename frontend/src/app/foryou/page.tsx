@@ -37,6 +37,7 @@ function SkeletonCard({ lead = false }: { lead?: boolean }) {
           }`}
         />
         <div className="flex flex-1 flex-col gap-3 p-5 sm:p-6">
+          <div className="h-4 bg-skeleton rounded w-28" />
           <div className="h-6 bg-skeleton rounded w-4/5" />
           <div className="h-6 bg-skeleton rounded w-3/5" />
           <div className="space-y-2 pt-1">
@@ -44,8 +45,8 @@ function SkeletonCard({ lead = false }: { lead?: boolean }) {
             <div className="h-4 bg-skeleton rounded w-11/12" />
             <div className="h-4 bg-skeleton rounded w-3/4" />
           </div>
-          <div className="mt-auto pt-4 flex items-center gap-3 border-t border-divider">
-            <div className="h-5 bg-skeleton rounded w-28" />
+          <div className="mt-auto pt-3 flex items-center gap-3 border-t border-divider">
+            <div className="h-11 bg-skeleton rounded w-36" />
           </div>
         </div>
       </div>
@@ -85,7 +86,7 @@ function ForYouSkeleton() {
       <div className="mb-8 h-[78px] border border-divider bg-skeleton rounded" />
       <div className="mb-8 h-4 bg-skeleton rounded w-44" />
 
-      {/* Matches desktop 2/3 lead + 1/3 sidebar so footer never enters initial viewport */}
+      {/* Matches desktop 2/3 lead + 1/3 sidebar and "More Intelligence" grid so footer stays below viewport */}
       <div className="hidden lg:grid lg:grid-cols-3 lg:gap-10 mb-12">
         <div className="col-span-2">
           <SkeletonCard lead />
@@ -97,6 +98,16 @@ function ForYouSkeleton() {
               <SkeletonCompactRow key={i} />
             ))}
           </div>
+        </div>
+      </div>
+
+      <div className="hidden lg:block" data-testid="foryou-skeleton-grid">
+        <Divider className="mb-8" />
+        <div className="h-4 bg-skeleton rounded w-36 mb-6" />
+        <div className="grid grid-cols-2 xl:grid-cols-3 gap-6">
+          {Array.from({ length: 14 }, (_, i) => (
+            <SkeletonCard key={i} />
+          ))}
         </div>
       </div>
 

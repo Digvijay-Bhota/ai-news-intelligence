@@ -138,6 +138,18 @@ describe('/foryou cold start', () => {
     expect(skeleton.className).toContain('min-h-screen');
   });
 
+  it('includes the desktop More Intelligence grid in the loading skeleton to match loaded page height', () => {
+    vi.mocked(globalThis.fetch).mockImplementation(() => new Promise(() => {}));
+    render(<ForYouPage />);
+    const gridSection = screen.getByTestId('foryou-skeleton-grid');
+    expect(gridSection.className).toContain('hidden');
+    expect(gridSection.className).toContain('lg:block');
+    const grid = gridSection.querySelector('.grid');
+    expect(grid).not.toBeNull();
+    expect(grid?.className).toContain('xl:grid-cols-3');
+    expect(grid?.children.length).toBe(14);
+  });
+
   it('uses 44px tap targets for Save, Hide and Reset', async () => {
     await renderPage();
     const targets = [
