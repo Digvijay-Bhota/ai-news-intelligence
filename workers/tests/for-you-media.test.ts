@@ -11,7 +11,8 @@ import schemaSql from '../../d1/schema.sql?raw';
 import { EVENT_IMAGE_CANDIDATES_SQL } from '../src/db/client';
 import { route } from '../src/router';
 import { buildSignedRequest } from '../src/utils/hmac';
-import { createMockEnv, TEST_SECRET } from './setup';
+import type { EventsPayload } from '../src/utils/events-cache';
+import { createMockEnv, createMockKVNamespace, TEST_SECRET } from './setup';
 import type { ApiResponse, Env, PersonalizedFeedResult, SinceLastSeenFeedResult } from '../src/types';
 
 const bindings = workerEnv as unknown as { DB: D1Database; CACHE: KVNamespace };
@@ -45,6 +46,36 @@ async function getSigned<T>(path: string, userId: string, env: Env): Promise<T> 
   return ((await res.json()) as ApiResponse<T>).data as T;
 }
 
+function createInstrumentedImageDb() {
+  const stats = { imageQueryCount: 0, boundIdsCount: 0, imageRowsRead: 0 };
+  const db = {
+    prepare: (sql: string) => {
+      const stmt = DB.prepare(sql);
+      if (sql !== EVENT_IMAGE_CANDIDATES_SQL) return stmt;
+      const origBind = stmt.bind.bind(stmt);
+      return {
+        ...stmt,
+        bind: (...args: unknown[]) => {
+          stats.imageQueryCount++;
+          stats.boundIdsCount = (JSON.parse(String(args[0])) as number[]).length;
+          const bound = origBind(...args);
+          const origAll = bound.all.bind(bound);
+          return {
+            ...bound,
+            all: async <T>() => {
+              const res = await origAll<T>();
+              stats.imageRowsRead += Number((res.meta as { rows_read?: number } | undefined)?.rows_read ?? 0);
+              return res;
+            },
+          };
+        },
+      };
+    },
+    batch: DB.batch.bind(DB),
+  } as unknown as D1Database;
+  return { db, stats };
+}
+
 describe('For You and Since-Last-Seen lead images & category (local D1)', () => {
   let env: Env;
   const nowSec = Math.floor(Date.now() / 1000);
@@ -69,8 +100,8 @@ describe('For You and Since-Last-Seen lead images & category (local D1)', () => 
       .bind('user-updates', nowSec - 7200, nowSec - 3600)
       .run();
 
-    // Event 1: unapproved best candidate skipped, falls back to approved Verge candidate; category from topic.
-    await DB.prepare("INSERT INTO events (id, event_hash, title, description, severity, status, started_at) VALUES (1, 'hash-ev-1', 'Release of Seed3D 3.0', 'Desc 1', 'high', 'active', ?1)")
+    // Event 1: unapproved best candidate skipped, falls back to approved Verge candidate; title maps to 'ai'.
+    await DB.prepare("INSERT INTO events (id, event_hash, title, description, severity, status, started_at) VALUES (1, 'hash-ev-1', 'OpenAI Releases Seed3D 3.0', 'Desc 1', 'high', 'active', ?1)")
       .bind(nowSec - 1800)
       .run();
     await DB.prepare("INSERT INTO articles_raw (id, external_id, source_id, title, url, published_at, status, image_url, image_credit) VALUES (101, 'ext-101', 1, 'A1', 'https://www.theverge.com/a1', ?1, 'processed', 'https://unapproved.example.com/bad.jpg', 'Bad')")
@@ -100,38 +131,21 @@ describe('For You and Since-Last-Seen lead images & category (local D1)', () => 
       .run();
     await DB.prepare('INSERT INTO article_events (article_raw_id, event_id, relevance_score) VALUES (104, 3, 1.0)').run();
 
+    // Event 4: has 'artificial-intelligence' topic, but title has no keyword -> must return null like /api/v1/events.
+    await DB.prepare("INSERT INTO events (id, event_hash, title, description, severity, status, started_at) VALUES (4, 'hash-ev-4', 'Release of Seed3D 3.0', 'Desc 4', 'medium', 'active', ?1)")
+      .bind(nowSec - 3100)
+      .run();
+    await DB.prepare("INSERT INTO articles_raw (id, external_id, source_id, title, url, published_at, status, image_url, image_credit) VALUES (105, 'ext-105', 1, 'A5', 'https://www.theverge.com/a5', ?1, 'processed', NULL, NULL)")
+      .bind(nowSec - 2900)
+      .run();
+    await DB.prepare('INSERT INTO article_events (article_raw_id, event_id, relevance_score) VALUES (105, 4, 1.0)').run();
+    await DB.prepare('INSERT INTO article_topics (article_raw_id, topic_id) VALUES (105, 1)').run();
+
     env = createMockEnv({ DB, CACHE: bindings.CACHE });
   });
 
   it('adds image fields and category to /api/v1/feed/for-you with 1 batched query and 0 KV operations', async () => {
-    const sqlCalls: string[] = [];
-    let imageRowsRead = 0;
-    const instrumentedDb = {
-      prepare: (sql: string) => {
-        sqlCalls.push(sql);
-        const stmt = DB.prepare(sql);
-        if (sql === EVENT_IMAGE_CANDIDATES_SQL) {
-          const origBind = stmt.bind.bind(stmt);
-          return {
-            ...stmt,
-            bind: (...args: unknown[]) => {
-              const bound = origBind(...args);
-              const origAll = bound.all.bind(bound);
-              return {
-                ...bound,
-                all: async <T>() => {
-                  const res = await origAll<T>();
-                  imageRowsRead += Number((res.meta as { rows_read?: number } | undefined)?.rows_read ?? 0);
-                  return res;
-                },
-              };
-            },
-          };
-        }
-        return stmt;
-      },
-      batch: DB.batch.bind(DB),
-    } as unknown as D1Database;
+    const { db: instrumentedDb, stats } = createInstrumentedImageDb();
 
     const getSpy = vi.spyOn(bindings.CACHE, 'get');
     const putSpy = vi.spyOn(bindings.CACHE, 'put');
@@ -147,15 +161,14 @@ describe('For You and Since-Last-Seen lead images & category (local D1)', () => 
     expect(putSpy).not.toHaveBeenCalled();
     expect(deleteSpy).not.toHaveBeenCalled();
 
-    const imageQueries = sqlCalls.filter((s) => s === EVENT_IMAGE_CANDIDATES_SQL);
-    expect(imageQueries).toHaveLength(1);
-    expect(imageRowsRead).toBeGreaterThan(0);
+    expect(stats.imageQueryCount).toBe(1);
+    expect(stats.imageRowsRead).toBeGreaterThan(0);
 
     const byHash = new Map(data.items.map((item) => [item.hash, item]));
     expect(byHash.get('hash-ev-1')).toMatchObject({
       id: 1,
       hash: 'hash-ev-1',
-      title: 'Release of Seed3D 3.0',
+      title: 'OpenAI Releases Seed3D 3.0',
       category: 'ai',
       image_url: `${VERGE}/lead-1.jpg`,
       image_credit: 'Verge Desk',
@@ -175,6 +188,15 @@ describe('For You and Since-Last-Seen lead images & category (local D1)', () => 
       id: 3,
       hash: 'hash-ev-3',
       category: null,
+      image_url: null,
+      image_credit: null,
+      image_link: null,
+    });
+    expect(byHash.get('hash-ev-4')).toMatchObject({
+      id: 4,
+      hash: 'hash-ev-4',
+      category: null,
+      topics: ['artificial-intelligence'],
       image_url: null,
       image_credit: null,
       image_link: null,
@@ -210,6 +232,13 @@ describe('For You and Since-Last-Seen lead images & category (local D1)', () => 
       image_credit: null,
       image_link: null,
     });
+    expect(byHash.get('hash-ev-4')).toMatchObject({
+      category: null,
+      topics: ['artificial-intelligence'],
+      image_url: null,
+      image_credit: null,
+      image_link: null,
+    });
 
     // Caught up: 0 items -> 0 image queries.
     sqlCalls.length = 0;
@@ -222,61 +251,93 @@ describe('For You and Since-Last-Seen lead images & category (local D1)', () => 
     expect(sqlCalls.filter((s) => s === EVENT_IMAGE_CANDIDATES_SQL)).toHaveLength(0);
   });
 
-  it('queries only the paginated page (max 20) in one batch and fails open on image query errors', async () => {
-    for (let e = 4; e <= 25; e++) {
-      await DB.prepare("INSERT INTO events (id, event_hash, title, description, severity, status, started_at) VALUES (?1, ?2, ?3, 'Desc', 'medium', 'active', ?4)")
-        .bind(e, `hash-ev-${e}`, `AI Event ${e}`, nowSec - 1000 - e)
-        .run();
-      const artId = 200 + e;
-      await DB.prepare("INSERT INTO articles_raw (id, external_id, source_id, title, url, published_at, status, image_url, image_credit) VALUES (?1, ?2, 1, 'Story', ?3, ?4, 'processed', ?5, 'Credit')")
-        .bind(artId, `ext-${artId}`, `https://www.theverge.com/a${artId}`, nowSec - 900 - e, `${VERGE}/img-${e}.jpg`)
-        .run();
-      await DB.prepare('INSERT INTO article_events (article_raw_id, event_id, relevance_score) VALUES (?1, ?2, 1.0)')
-        .bind(artId, e)
-        .run();
+  it('returns identical category across /api/v1/events, /api/v1/feed/for-you, and /api/v1/feed/since-last-seen', async () => {
+    const eventsRes = await route(
+      new Request('http://localhost/api/v1/events', { method: 'GET' }),
+      { ...env, CACHE: createMockKVNamespace() }
+    );
+    expect(eventsRes.status).toBe(200);
+    const eventsPayload = ((await eventsRes.json()) as ApiResponse<EventsPayload>).data!;
+    const eventsCat = new Map(eventsPayload.items.map((e) => [e.hash, e.category]));
+
+    const forYou = await getSigned<PersonalizedFeedResult>('/api/v1/feed/for-you', 'user-updates', env);
+    const forYouCat = new Map(forYou.items.map((e) => [e.hash, e.category]));
+
+    const sinceLastSeen = await getSigned<SinceLastSeenFeedResult>('/api/v1/feed/since-last-seen', 'user-updates', env);
+    const slsCat = new Map(sinceLastSeen.items.map((e) => [e.hash, e.category]));
+
+    for (const [hash, expected] of [
+      ['hash-ev-1', 'ai'],
+      ['hash-ev-2', 'business'],
+      ['hash-ev-3', null],
+      ['hash-ev-4', null],
+    ] as const) {
+      expect(eventsCat.get(hash), `${hash} on /api/v1/events`).toBe(expected);
+      expect(forYouCat.get(hash), `${hash} on /api/v1/feed/for-you`).toBe(eventsCat.get(hash));
+      expect(slsCat.get(hash), `${hash} on /api/v1/feed/since-last-seen`).toBe(eventsCat.get(hash));
+    }
+  });
+
+  it('bounds lead-image lookup to 20 ids on ?limit=50, stays below 1,500 rows_read at p90=2 on both feeds, and fails open', async () => {
+    for (const tbl of ['article_topics', 'article_events', 'articles_raw', 'events']) {
+      await DB.prepare(`DELETE FROM ${tbl}`).run();
     }
 
-    let boundIdsCount = -1;
-    let imageRowsRead = -1;
-    let imageQueryCount = 0;
-    const instrumentedDb = {
-      prepare: (sql: string) => {
-        const stmt = DB.prepare(sql);
-        if (sql === EVENT_IMAGE_CANDIDATES_SQL) {
-          const origBind = stmt.bind.bind(stmt);
-          return {
-            ...stmt,
-            bind: (...args: unknown[]) => {
-              imageQueryCount++;
-              boundIdsCount = (JSON.parse(String(args[0])) as number[]).length;
-              const bound = origBind(...args);
-              const origAll = bound.all.bind(bound);
-              return {
-                ...bound,
-                all: async <T>() => {
-                  const res = await origAll<T>();
-                  imageRowsRead = Number((res.meta as { rows_read?: number } | undefined)?.rows_read ?? -1);
-                  return res;
-                },
-              };
-            },
-          };
-        }
-        return stmt;
-      },
-      batch: DB.batch.bind(DB),
-    } as unknown as D1Database;
+    // 50 active events each with 2 valid image articles (production p90 = 2 articles/event across recent top 50).
+    let artId = 1000;
+    for (let e = 1; e <= 50; e++) {
+      await DB.prepare("INSERT INTO events (id, event_hash, title, description, severity, status, started_at) VALUES (?1, ?2, ?3, 'Desc', 'medium', 'active', ?4)")
+        .bind(e, `p90-ev-${e}`, `OpenAI Event ${e}`, nowSec - 1800 - e)
+        .run();
+      for (let a = 1; a <= 2; a++) {
+        artId++;
+        await DB.prepare("INSERT INTO articles_raw (id, external_id, source_id, title, url, published_at, status, image_url, image_credit) VALUES (?1, ?2, 1, 'Story', ?3, ?4, 'processed', ?5, 'Verge Desk')")
+          .bind(artId, `p90-ext-${artId}`, `https://www.theverge.com/a${artId}`, nowSec - 900 - e * 10 - a, `${VERGE}/p90-${e}-${a}.jpg`)
+          .run();
+        await DB.prepare('INSERT INTO article_events (article_raw_id, event_id, relevance_score) VALUES (?1, ?2, ?3)')
+          .bind(artId, e, a === 1 ? 2.0 : 1.0)
+          .run();
+      }
+    }
 
-    const data = await getSigned<PersonalizedFeedResult>(
-      '/api/v1/feed/for-you?limit=20',
-      'user-updates',
-      { ...env, DB: instrumentedDb }
-    );
-    expect(data.items).toHaveLength(20);
-    expect(imageQueryCount).toBe(1);
-    expect(boundIdsCount).toBe(20);
-    expect(imageRowsRead).toBeGreaterThan(0);
-    console.info(`[for-you-media] 20-item page: batched_queries=${imageQueryCount}, bound_ids=${boundIdsCount}, rows_read=${imageRowsRead}`);
+    const unclamped50 = await DB.prepare(EVENT_IMAGE_CANDIDATES_SQL)
+      .bind(JSON.stringify(Array.from({ length: 50 }, (_, i) => i + 1)))
+      .all();
+    const unclamped50RowsRead = Number((unclamped50.meta as { rows_read?: number } | undefined)?.rows_read ?? 0);
+
+    const measured: Record<string, number> = {};
+    for (const feedPath of ['/api/v1/feed/for-you', '/api/v1/feed/since-last-seen'] as const) {
+      const { db: db20, stats: stats20 } = createInstrumentedImageDb();
+      const page20 = await getSigned<PersonalizedFeedResult | SinceLastSeenFeedResult>(
+        `${feedPath}?limit=20`,
+        'user-updates',
+        { ...env, DB: db20 }
+      );
+      expect(page20.items).toHaveLength(20);
+      expect(stats20.imageQueryCount).toBe(1);
+      expect(stats20.boundIdsCount).toBe(20);
+      expect(stats20.imageRowsRead).toBeGreaterThan(0);
+      expect(stats20.imageRowsRead).toBeLessThan(1500);
+
+      const { db: db50, stats: stats50 } = createInstrumentedImageDb();
+      const page50 = await getSigned<PersonalizedFeedResult | SinceLastSeenFeedResult>(
+        `${feedPath}?limit=50`,
+        'user-updates',
+        { ...env, DB: db50 }
+      );
+      expect(page50.items).toHaveLength(50);
+      expect(stats50.imageQueryCount).toBe(1);
+      expect(stats50.boundIdsCount).toBe(20);
+      expect(stats50.imageRowsRead).toBeLessThan(unclamped50RowsRead);
+      expect(stats50.imageRowsRead).toBeLessThan(1500);
+      expect(page50.items.slice(0, 20).every((item) => item.image_url !== null)).toBe(true);
+      expect(page50.items.slice(20).every((item) => item.image_url === null && item.image_credit === null && item.image_link === null)).toBe(true);
+
+      measured[`${feedPath}:20`] = stats20.imageRowsRead;
+      measured[`${feedPath}:50`] = stats50.imageRowsRead;
+    }
+
+    console.info(`[for-you-media] p90=2: unclamped_50_ids=${unclamped50RowsRead}, clamped=${JSON.stringify(measured)}`);
 
     // Fail-open when the image candidate query throws: feed still returns 200 with null image fields.
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});

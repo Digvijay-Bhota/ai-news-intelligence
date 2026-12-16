@@ -838,9 +838,12 @@ async function handleHide(request: Request, env: Env, auth: AuthContext): Promis
   return success(hidden, 201, PRIVATE_NO_CACHE_HEADERS);
 }
 
+/** Cap lead-image lookups per page so ?limit=50 cannot scale D1 image row reads past a 20-item page. */
+const MAX_FEED_LEAD_IMAGE_IDS = 20;
+
 /** Attaches lead image fields (same batched selection rule as /api/v1/events) to paginated feed items. */
 async function withEventLeadImages<T extends { items: { id: number }[] }>(env: Env, result: T): Promise<T> {
-  const images = await loadLeadImages(env, result.items.map(item => item.id));
+  const images = await loadLeadImages(env, result.items.slice(0, MAX_FEED_LEAD_IMAGE_IDS).map(item => item.id));
   return { ...result, items: attachLeadImages(result.items, images) };
 }
 

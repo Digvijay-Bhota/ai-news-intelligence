@@ -274,7 +274,7 @@ export interface PersonalizedFeedItem {
   description: string | null;
   severity: string;
   freshness: string;
-  /** Derived from the event's topics and title (utils/categories.ts), or null. */
+  /** Derived from the event's title (utils/categories.ts, matching /api/v1/events), or null. */
   category?: string | null;
   /** Lead image of the event (same selection rule as /api/v1/events), or null when none. */
   image_url?: string | null;
