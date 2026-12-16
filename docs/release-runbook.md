@@ -2269,4 +2269,127 @@ depend on this release.
 - Hide and Reset on `/foryou` still trigger router prefetch GETs of event pages (as in release 20).
 - Optional: `role="status"` on the loading skeleton (review nit).
 
+### 2026-12-15 — release of `b0dc0a2b7039cf9c96b99b34668004dde2ea9ab6` (release 22)
+
+Released the KV put fail-open fix and request-path KV write reduction from PR #107. Backend only:
+no frontend change, no migration, no D1 schema change. Workers CI (`49356688070`) and Frontend CI
+(`49356688022`) passed on the exact commit (push to `main`). Deployed manually with Wrangler
+3.114.17 from a clean, locked worktree (`/mnt/devdata/ai-news-intelligence-release-b0dc0a2`) pinned
+to the exact commit, with `npm ci` in `workers/`. Local validation passed `npm run typecheck` and
+3 focused Vitest files (`kv-put-fail-open.test.ts`, `article-image-api.test.ts`,
+`article-text-api.test.ts`; 20/20 tests); the CI runs on `b0dc0a2` covered the full suites. Times
+are UTC.
+
+**Source and pre-release state** (read-only unless noted):
+
+- Commit `b0dc0a2b7039cf9c96b99b34668004dde2ea9ab6`. Merged to `main` since release 21
+  (`4072380`), in order:
+
+  | PR | Merge commit | Change |
+  |---|---|---|
+  | #106 | `73b7d2a` | Docs only: release 21 record |
+  | #107 | `b0dc0a2` | Backend only (`workers/src/router.ts`, `workers/src/utils/cache.ts`, and 3 test files): `withCache` / `setCacheBestEffort` fail open on KV put errors and log once per isolate (`cache` name only, no query text); `null`/`undefined` results are no longer stored (`getCache` treats stored `null` as a miss); request-path TTLs raised (feed 600 s, article/event detail 900 s, topics/sources 1,800 s); `setCache` still throws so the hourly events precompute continues counting failed puts |
+
+- Outside `docs/`, only #107's five `workers/` files differ between `4072380` and `b0dc0a2`. No
+  `frontend/`, `d1/`, `wrangler.toml`, `package.json`, lockfile or `.github/` change, so `npm ci`
+  used the same lockfile as in review.
+- Gate checked during prep (`09:53`–`09:58`) and re-checked after the scheduled wait (`10:35:29`
+  and `10:45:03`): PR #107 `MERGED` (`2026-12-14T18:09:36Z`, approved head `a414bc4`, updated with
+  `main` at `85b2953`, squash-merged as `b0dc0a2`), `origin/main` unchanged at
+  `b0dc0a2b7039cf9c96b99b34668004dde2ea9ab6`, Workers CI (`49356688070`) and Frontend CI
+  (`49356688022`) `success` on `b0dc0a2`.
+- Targets checked: `workers/wrangler.toml` names Worker `ai-news-intelligence`, D1 `ai-news-db`
+  (`f174571c-041a-47aa-b59b-78e67b8fe176`), KV `CACHE` (`aa49bafbadca4a8196c164d92fb883e1`),
+  `CF_VERSION_METADATA`, 15 `[vars]` (including `GEMINI_TELEMETRY_ENABLED = "true"`) and no
+  `[env.*]`. `wrangler deploy --dry-run` matched (`385.41 KiB` / `84.64 KiB` gzip).
+  `frontend/wrangler.toml` names `frontend` with `BACKEND_API` → `ai-news-intelligence`. Auth:
+  account `71673e7d06ebcaee3dc383f63545b254`. Secrets by name: `GEMINI_API_KEY` and `HMAC_SECRET`
+  (backend), `HMAC_SECRET` (frontend).
+- Before deploy, backend served `dfea6ffa-bbaf-4940-b0ad-5544a1df075f` (deployed
+  `2026-12-14T09:46:00.833Z`, 100%) — the rollback target — and frontend served
+  `79fcdcf7-df15-43fa-aff1-77433e4a0206` (deployed `2026-12-14T13:42:26.738Z`, 100%, untouched).
+- Baseline: pipeline jobs `5946`–`5951` `completed` with `error_message: null`; job `5951`
+  (`10:00`) recorded `events_cache` 18 written / 0 failed, `d1_queries` 130, `failed_stage: null`
+  and TechCrunch `circuit_open` (`693` consecutive failures).
+- D1 recovery bookmark captured at `2026-12-15T10:45:03Z`, before the deploy (no D1 change was
+  planned): `00000c71-0000006c-00005142-5ce0800887192c67b15d24db030ac581` (not restored).
+- Timing: the deploy ran at `10:47:16`–`10:47:29`, inside the `10:40`–`10:50` window and ~12.5
+  minutes before the `11:00` cron.
+
+**Deployment**:
+
+| Step | Time (UTC) | Before | After |
+|---|---|---|---|
+| Backend deploy (`wrangler deploy`, no `--env`) | `10:47:16` to `10:47:29` (`deployed` `10:47:24`) | `dfea6ffa-bbaf-4940-b0ad-5544a1df075f` | `928b4743-868e-4aef-8f5e-dcdae969a44a` (100%) |
+| Frontend deploy | — | `79fcdcf7-df15-43fa-aff1-77433e4a0206` | Not redeployed (`frontend/` unchanged) |
+
+**Verification after deployment** (read-only GETs and D1 `SELECT` queries only):
+
+- `wrangler deployments list --name ai-news-intelligence`: `928b4743-868e-4aef-8f5e-dcdae969a44a`
+  at 100%.
+- Immediate backend check (`10:47:52`): `GET /api/v1/health` HTTP 200 `healthy`,
+  `degraded_reasons: []`, `deployment.version_id` `928b4743-868e-4aef-8f5e-dcdae969a44a`,
+  `deployed_at` `1797331642`, `pipeline.last_success_at` `1797328884` (job `5951`), `sources` 5 of 6
+  healthy / 1 breaker open; direct backend `GET /api/v1/topics` and `GET /api/v1/sources` each
+  returned HTTP 200.
+- Frontend API proxy checks (`10:57`–`10:58`, `https://frontend.ai-news-intelligence.workers.dev`,
+  with `User-Agent: release-22-verify/1.0`):
+  - `GET /api/topics`: HTTP 200, `success: true`, 2,932 items, no `Set-Cookie`.
+  - `GET /api/sources`: HTTP 200, `success: true`, 6 items, no `Set-Cookie`.
+  - `GET /api/feed?limit=5`: HTTP 200, `success: true`, 5 items, no `Set-Cookie`.
+  - `GET /api/events`: HTTP 200, `success: true`, 50 items (`generated_at` `1797328882`), no
+    `Set-Cookie`.
+  - `GET /api/events/f847275a47cbb7bb5d1ad448b273b759f58027aa9c3954b7f10aa9a133d8ac37` (event id
+    `2422`, "Microsoft Azure Outage Disrupts IndiGo Flights", which had `image_url` on
+    `/api/events`): HTTP 200, `success: true`, 2 articles, no `Set-Cookie`.
+  - Note: a request sent with Python `urllib`'s default `User-Agent` returned Cloudflare HTTP 403
+    `Forbidden`; setting a custom `User-Agent` returned HTTP 200.
+- Read-only `wrangler tail ai-news-intelligence --format pretty` (`20 s`, no `--env`,
+  `10:58:57`–`10:59:17`) while requesting `GET /api/topics` once through the frontend (HTTP 200 at
+  `10:59:09`): logged `GET http://backend/api/v1/topics - Ok` (`10:59:09`), with no
+  `"Unhandled API Error"` and no `kv_put_failed_fail_open` line.
+- Post-11:00 cron (`11:10`–`11:17`, D1 `SELECT` only):
+  - `pipeline_jobs` id `5952`: `completed`, `started_at` `1797332407` (`11:00:07`), `completed_at`
+    `1797332501` (`11:01:41`; `result.completed_at` `1797332499`), `error_message: null`,
+    `failed_stage: null`, `stale_jobs_recovered: 0`.
+  - Sources: Ars Technica (`20` parsed / `0` inserted), SiliconANGLE (`30` / `1`), The Decoder
+    (`10` / `0`), The Next Web (`10` / `3`) and The Verge (`10` / `0`) all `healthy`; **TechCrunch**
+    (`source_id: 1`) is the source with the open circuit breaker (`status: "down"`,
+    `consecutive_failures: 693`, `error: "Failed to fetch https://techcrunch.com/feed/: Forbidden"`,
+    `warnings[0].reason: "circuit_open"`, `next_probe_at: 1797336010`; pre-existing).
+  - Processing: `attempted: 4`, `succeeded: 4`, `failed: 0`, `deferred: 0`; briefs: `state: "ran"`,
+    `events: 5`, `generated: 4`, `failed: 0`; `d1_queries: 202`; `subrequests`: `external: 27`,
+    `kv: 36`.
+  - `events_cache`: `shapes: 18`, `written: 18`, `failed: 0`, `skipped: null`. `reaction_counts`:
+    `stories: 1`, `posts: 2`, `written: true`, `truncated: false`, `skipped: null`. No KV
+    quota-related failures occurred in job `5952`.
+  - `GET /api/v1/health` (`11:17:27`): HTTP 200 `healthy`, `degraded_reasons: []`,
+    `pipeline.last_success_at: 1797332501`, `sources` 5 of 6 healthy / 1 breaker open,
+    `deployment.version_id` `928b4743-868e-4aef-8f5e-dcdae969a44a`.
+- No D1 Time Travel restore and no rollback was performed.
+
+**Not verified** (honestly left unverified in this release):
+
+- Live `kv_put_failed_fail_open` fallback under an exhausted daily KV write quota in production
+  (`KV.put` did not fail during the 20 s tail or job `5952`, so fail-open behavior under quota
+  exhaustion remains covered by PR #107's unit tests rather than observed live).
+- Production KV TTL durations (`600 s` / `900 s` / `1,800 s`) and `null`-skip behavior on KV keys
+  (no KV key TTL list was taken after the release).
+- Release 21's deferred browser checks (`/`, `/events`, an event-page hero with `image_url`, and
+  isolating the `0.176` `/foryou` 1280 px Reset+scroll layout shift) were not re-run here.
+- Full local test suites were not run (CI runs on `b0dc0a2` stood in for them).
+
+**Pending**: re-run release 21's deferred browser verification matrix now that the frontend public
+routes return HTTP 200, and record the result in a follow-up.
+
+**Rollback** (not performed): `npx wrangler rollback
+dfea6ffa-bbaf-4940-b0ad-5544a1df075f --name ai-news-intelligence -m "<reason>"` (E). The frontend
+is untouched (`79fcdcf7-df15-43fa-aff1-77433e4a0206`) and no migration was applied.
+
+**Backlog**:
+
+- Re-run release 21's deferred browser matrix and isolate `/foryou` 1280 px Reset+scroll CLS
+  (`0.176`).
+- TechCrunch remains `down` with its circuit breaker open (`Forbidden`, `693` consecutive failures).
+
 Record each future release here in the same form.
