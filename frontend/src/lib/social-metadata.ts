@@ -7,6 +7,14 @@ export const SITE_NAME = 'AI News Intelligence';
 export const SITE_DESCRIPTION =
   'Technology news from several publishers, grouped into events with short AI briefs that link to the original reporting.';
 
+/** Picture shown when a page link is shared (public/og.png). The site's own artwork, never a publisher's. */
+export const SHARE_IMAGE = {
+  url: '/og.png',
+  width: 1200,
+  height: 630,
+  alt: 'AI News Intelligence: technology news from several sources, each story in a short AI brief',
+};
+
 /** Longest share description; longer text is cut at a word boundary. */
 export const MAX_SHARE_DESCRIPTION = 200;
 
@@ -28,8 +36,9 @@ export function socialMetadata({ title, description, path }: { title: string; de
     title: fullTitle,
     description: desc,
     alternates: { canonical: path },
-    openGraph: { type: 'website', siteName: SITE_NAME, title: fullTitle, description: desc, url: path, locale: 'en_US' },
-    twitter: { card: 'summary', title: fullTitle, description: desc },
+    // A page's openGraph replaces the root layout's, so the image has to be repeated here.
+    openGraph: { type: 'website', siteName: SITE_NAME, title: fullTitle, description: desc, url: path, locale: 'en_US', images: [SHARE_IMAGE] },
+    twitter: { card: 'summary_large_image', title: fullTitle, description: desc, images: [SHARE_IMAGE] },
   };
 }
 
