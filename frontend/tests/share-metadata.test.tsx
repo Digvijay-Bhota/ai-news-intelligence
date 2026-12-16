@@ -3,9 +3,11 @@
  * In the UI suite because the sitemap and event page import cloudflare:workers,
  * which this suite aliases to a stub.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { env } from 'cloudflare:workers';
-import { socialMetadata, eventShareDescription, shortDescription, SITE_URL, MAX_SHARE_DESCRIPTION } from '../src/lib/social-metadata';
+import { socialMetadata, eventShareDescription, shortDescription, SITE_URL, MAX_SHARE_DESCRIPTION, SHARE_IMAGE } from '../src/lib/social-metadata';
 import robots from '../src/app/robots';
 import sitemap, { LIVE_PATHS, INFO_PATHS } from '../src/app/sitemap';
 import { metadata as homeMetadata } from '../src/app/page';
@@ -28,12 +30,21 @@ beforeEach(() => {
 });
 
 describe('socialMetadata', () => {
-  it('sets title, description, canonical, Open Graph and a summary Twitter card', () => {
+  it('points the share tags at a picture that exists and has the stated size', () => {
+    const png = readFileSync(join(process.cwd(), 'public', SHARE_IMAGE.url));
+    expect(png.subarray(1, 4).toString()).toBe('PNG');
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([SHARE_IMAGE.width, SHARE_IMAGE.height]);
+    const m = socialMetadata({ title: 'Event Intelligence', description: 'Ranked events.', path: '/intelligence' });
+    expect(m.openGraph?.images).toEqual([SHARE_IMAGE]);
+    expect(m.twitter?.images).toEqual([SHARE_IMAGE]);
+  });
+
+  it('sets title, description, canonical, Open Graph and a large-image Twitter card', () => {
     const m = socialMetadata({ title: 'Event Intelligence', description: 'Ranked events.', path: '/intelligence' });
     expect(m.title).toBe('Event Intelligence - AI News Intelligence');
     expect(m.alternates?.canonical).toBe('/intelligence');
     expect(m.openGraph).toMatchObject({ type: 'website', siteName: 'AI News Intelligence', url: '/intelligence', description: 'Ranked events.' });
-    expect(m.twitter).toMatchObject({ card: 'summary', title: 'Event Intelligence - AI News Intelligence' });
+    expect(m.twitter).toMatchObject({ card: 'summary_large_image', title: 'Event Intelligence - AI News Intelligence' });
   });
 
   it('keeps descriptions short, cutting at a word', () => {
