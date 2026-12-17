@@ -1,6 +1,6 @@
 import './globals.css';
 import { ReactNode } from 'react';
-import { SITE_URL, SITE_NAME, SITE_DESCRIPTION } from '../lib/social-metadata';
+import { SITE_URL, SITE_NAME, SITE_DESCRIPTION, SHARE_IMAGE } from '../lib/social-metadata';
 import { Header } from '../components/Header';
 import { UserArticlesProvider } from '../lib/userArticlesContext';
 import { FollowsProvider } from '../lib/followsContext';
@@ -19,8 +19,8 @@ export const metadata = {
   metadataBase: new URL(SITE_URL),
   title: SITE_NAME,
   description: SITE_DESCRIPTION,
-  openGraph: { type: 'website', siteName: SITE_NAME, title: SITE_NAME, description: SITE_DESCRIPTION, locale: 'en_US' },
-  twitter: { card: 'summary', title: SITE_NAME, description: SITE_DESCRIPTION },
+  openGraph: { type: 'website', siteName: SITE_NAME, title: SITE_NAME, description: SITE_DESCRIPTION, locale: 'en_US', images: [SHARE_IMAGE] },
+  twitter: { card: 'summary_large_image', title: SITE_NAME, description: SITE_DESCRIPTION, images: [SHARE_IMAGE] },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
