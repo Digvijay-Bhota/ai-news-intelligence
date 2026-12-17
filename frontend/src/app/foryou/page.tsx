@@ -112,11 +112,11 @@ function ForYouSkeleton() {
       </div>
 
       {/* Matches mobile/tablet single-column stack */}
-      <div className="lg:hidden flex flex-col divide-y divide-divider">
+      <div className="lg:hidden flex flex-col divide-y divide-divider" data-testid="foryou-skeleton-mobile">
         <div className="pb-6">
           <SkeletonCard lead />
         </div>
-        {[1, 2, 3].map(i => (
+        {Array.from({ length: 19 }, (_, i) => (
           <div key={i} className="py-6">
             <SkeletonCard />
           </div>
@@ -153,7 +153,6 @@ export default function ForYouPage() {
           const slsJson = await slsRes.json();
           const items: PersonalizedFeedItem[] = slsJson.data?.items ?? [];
           setCatchUpItems(items.length > 0 ? items : null);
-          if (items.length > 0) setActiveTab('catch-up');
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to load feed.');
@@ -186,6 +185,7 @@ export default function ForYouPage() {
     const fresh = emptyProfile();
     setProfile(fresh);
     setRanking({ profile: fresh, now: Date.now() });
+    setActiveTab('feed');
   };
 
   const rankedFeed = useMemo(
@@ -232,7 +232,10 @@ export default function ForYouPage() {
   const catchUpEntries: RankedEntry<PersonalizedFeedItem>[] = (catchUpItems ?? [])
     .filter(item => !hidden.has(item.hash))
     .map(item => ({ item, label: null, exploratory: false }));
-  const displayEntries = activeTab === 'catch-up' && catchUpItems ? catchUpEntries : rankedFeed;
+  const hasCatchUpUpdates = catchUpEntries.length > 0;
+  const showCatchUpBanner = (!allCaughtUp && totalChanged > 0) || hasCatchUpUpdates;
+  const showingCatchUp = activeTab === 'catch-up' && hasCatchUpUpdates;
+  const displayEntries = showingCatchUp ? catchUpEntries : rankedFeed;
   const [lead, ...rest] = displayEntries;
   const story = (entry: RankedEntry<PersonalizedFeedItem>, extra: { compact?: boolean; lead?: boolean } = {}) => (
     <ForYouStory
@@ -248,7 +251,7 @@ export default function ForYouPage() {
     <div key="foryou-content" className="max-w-6xl mx-auto">
 
       {/* ── Since-Last-Seen Banner ───────────────────────────────── */}
-      {!allCaughtUp && totalChanged > 0 && (
+      {showCatchUpBanner && (
         <div className="mb-10 border border-accent-border border-l-4 border-l-accent bg-accent-soft p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="font-sans text-[11px] font-bold tracking-widest uppercase text-accent mb-1">
@@ -258,17 +261,19 @@ export default function ForYouPage() {
               {unreadCount > 0 && <span className="font-bold">{unreadCount} new {unreadCount === 1 ? 'story' : 'stories'}</span>}
               {unreadCount > 0 && updatedCount > 0 && ' and '}
               {updatedCount > 0 && <span className="font-bold">{updatedCount} updated {updatedCount === 1 ? 'story' : 'stories'}</span>}
-              {' since you were last here.'}
+              {totalChanged > 0
+                ? ' since you were last here.'
+                : `${catchUpEntries.length} ${catchUpEntries.length === 1 ? 'update' : 'updates'} since you were last here.`}
             </p>
           </div>
           <div className="flex items-center gap-3 shrink-0">
-            {catchUpItems && catchUpItems.length > 0 && (
+            {hasCatchUpUpdates && (
               <button
                 type="button"
-                onClick={() => setActiveTab(activeTab === 'catch-up' ? 'feed' : 'catch-up')}
+                onClick={() => setActiveTab(showingCatchUp ? 'feed' : 'catch-up')}
                 className="font-sans text-xs font-bold text-accent bg-surface border border-accent-border px-3 py-1.5 hover:bg-accent-soft transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
-                {activeTab === 'catch-up' ? 'Full Feed' : `View ${catchUpItems.length} Updates`}
+                {showingCatchUp ? 'Full Feed' : `View ${catchUpEntries.length} Updates`}
               </button>
             )}
             <button
@@ -283,7 +288,7 @@ export default function ForYouPage() {
         </div>
       )}
 
-      {allCaughtUp && (
+      {!showCatchUpBanner && allCaughtUp && (
         <div className="mb-8 flex items-center gap-3 border border-positive-border border-l-4 border-l-positive p-4 bg-positive-soft">
           <div className="w-5 h-5 rounded-full border-2 border-positive flex items-center justify-center text-xs text-positive font-bold">✓</div>
           <p className="font-sans text-sm text-charcoal">
@@ -329,7 +334,7 @@ export default function ForYouPage() {
       {/* ── Section label ────────────────────────────────────────── */}
       <div className="mb-8">
         <SectionLabel>
-          {activeTab === 'catch-up'
+          {showingCatchUp
             ? 'Changed Since Your Last Visit'
             : hasFollows && !isFallback
               ? 'Your Intelligence Briefing'
