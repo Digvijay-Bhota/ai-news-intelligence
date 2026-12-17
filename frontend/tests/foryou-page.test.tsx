@@ -60,7 +60,11 @@ const FEED: PersonalizedFeedItem[] = STORIES.map(([title, category, source], i) 
   has_claim_comparison: false,
 }));
 
-function stubFetch() {
+function stubFetch({
+  slsItems = [],
+  allCaughtUp = true,
+  unreadCount = 0,
+}: { slsItems?: PersonalizedFeedItem[]; allCaughtUp?: boolean; unreadCount?: number } = {}) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = String(input);
     let body: unknown = { success: true };
@@ -69,11 +73,19 @@ function stubFetch() {
         success: true,
         data: {
           items: FEED,
-          meta: { total: FEED.length, limit: 20, offset: 0, user_has_follows: true, fallback_applied: false, all_caught_up: true },
+          meta: {
+            total: FEED.length,
+            limit: 20,
+            offset: 0,
+            user_has_follows: true,
+            fallback_applied: false,
+            all_caught_up: allCaughtUp,
+            unread_event_count: unreadCount,
+          },
         },
       };
     } else if (url.includes('/api/feed/since-last-seen')) {
-      body = { success: true, data: { items: [] } };
+      body = { success: true, data: { items: slsItems } };
     }
     return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
   });
@@ -150,6 +162,14 @@ describe('/foryou cold start', () => {
     expect(grid?.children.length).toBe(14);
   });
 
+  it('includes 20 cards in the mobile loading skeleton to match loaded mobile height', () => {
+    vi.mocked(globalThis.fetch).mockImplementation(() => new Promise(() => {}));
+    render(<ForYouPage />);
+    const mobileSkeleton = screen.getByTestId('foryou-skeleton-mobile');
+    expect(mobileSkeleton.className).toContain('lg:hidden');
+    expect(mobileSkeleton.children.length).toBe(20);
+  });
+
   it('uses 44px tap targets for Save, Hide and Reset', async () => {
     await renderPage();
     const targets = [
@@ -210,6 +230,24 @@ describe('/foryou learning', () => {
     cleanup();
     await renderPage();
     expect(feedOrder()).not.toContain('Zero-day hits routers');
+  });
+
+  it('keeps the full feed when since-last-seen returns 1 update and falls back if catch-up empties on Hide', async () => {
+    vi.restoreAllMocks();
+    stubFetch({ slsItems: [FEED[0]], allCaughtUp: true, unreadCount: 0 });
+    await renderPage();
+
+    expect(feedOrder()).toEqual(TITLES);
+    const viewUpdates = screen.getByRole('button', { name: 'View 1 Updates' });
+    fireEvent.click(buttonsFor('Hide', TITLES[1])[0]);
+    expect(feedOrder()).toEqual(TITLES.filter(t => t !== TITLES[1]));
+
+    // Opening catch-up shows only the 1 update; hiding it falls back to the remaining full feed.
+    fireEvent.click(viewUpdates);
+    expect(feedOrder()).toEqual([TITLES[0]]);
+    fireEvent.click(buttonsFor('Hide', TITLES[0])[0]);
+    expect(feedOrder()).toEqual(TITLES.slice(2));
+    expect(screen.queryByText('No events to display.')).toBeNull();
   });
 
   it('learns from opening a story and still reports the read to the backend', async () => {
