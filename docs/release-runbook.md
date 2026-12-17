@@ -2392,4 +2392,256 @@ is untouched (`79fcdcf7-df15-43fa-aff1-77433e4a0206`) and no migration was appli
   (`0.176`).
 - TechCrunch remains `down` with its circuit breaker open (`Forbidden`, `693` consecutive failures).
 
+### 2026-12-16 — release of `8c58a27af97fbae24270f2f5d2076c9c5b51495a` (release 23)
+
+> **State as of `2026-12-17T14:20:27Z`:** Release 23 verification below records production state as of `2026-12-16T18:29Z`. Frontend `9f5dc4b5-fec1-4b01-8854-af90341675f0` was later superseded at `2026-12-16T19:20:48Z` by `cb45c1ef-9fb6-45d9-bab7-6f4bd2d6398a` (PR #112, `9a07c38`, recorded under Release 24 below); backend `b4b34567-9da3-4fee-99d9-ed7a7372bed4` remains live.
+
+Released the `/foryou` desktop skeleton CLS fix (PR #110, frontend) and the `/api/v1/feed/for-you`
+and `/api/v1/feed/since-last-seen` lead-image and `category` fields (PR #109, backend), together
+with the release 22 record (PR #108). Deployed in two parts because the session was interrupted by
+a laptop shutdown between the backend deploy (`08:42:13` UTC) and the frontend deploy (`17:41:48`
+UTC), creating an ~8 h 59 m mixed-version interval. No migration, no `d1/` change, no
+`wrangler.toml` change, and no lockfile change since release 22 (`b0dc0a2`). Workers CI
+(`49743654419`) and Frontend CI (`49743654526`) passed on `8c58a27af97fbae24270f2f5d2076c9c5b51495a`
+(push to `main`). Deployed manually with Wrangler `3.114.17` from clean, locked worktree
+`/mnt/devdata/ai-news-intelligence-release-8c58a27` pinned to `8c58a27`, with `npm ci` in both
+`workers/` and `frontend/`. Local validation: in part 1 (`workers/`), `npm run typecheck`, 3
+focused Vitest files (`for-you-media.test.ts` 4, `for-you.test.ts` 14, `since-last-seen.test.ts`
+19 — 3 files / 37 tests) and `wrangler deploy --dry-run` (`385.91 KiB`) passed (Workers CI stood
+in for the full backend suite); in part 2 (`frontend/`), `npm run lint` (0 errors, 1 pre-existing
+`<img>` warning in `SourceChip.tsx`), `npm run typecheck`, `npm test` (15 files / 218 tests),
+`npm run test:ui` (20 files / 202 tests), `npm run build` (`[build-guard]` 199 files, 14 font
+references, 0 leaks) and `wrangler deploy --dry-run` (`1201.66 KiB` / `322.15 KiB` gzip) passed.
+Times are UTC.
+
+**Source and pre-release state** (read-only):
+
+- Commit `8c58a27af97fbae24270f2f5d2076c9c5b51495a`. Merged to `main` since release 22
+  (`b0dc0a2`), in order:
+
+  | PR | Merge commit (UTC) | Change |
+  |---|---|---|
+  | #108 | `34fab82` (`06:28:01`) | Docs only: release 22 record |
+  | #110 | `e478352` (`06:32:54`) | Frontend only (`frontend/src/app/foryou/page.tsx`, `frontend/tests/foryou-page.test.tsx`): adds source/timestamp line and `h-11` action row to `SkeletonCard`, and adds `foryou-skeleton-grid` (`hidden lg:block`, 14 cards in `grid-cols-2 xl:grid-cols-3`) to `ForYouSkeleton` so desktop skeleton height matches the loaded 20-card grid |
+  | #109 | `8c58a27` (`07:25:44`) | Backend only (`workers/src/db/client.ts`, `workers/src/router.ts`, `workers/src/types.ts`, `workers/tests/for-you-media.test.ts`): adds `category` (via `eventCategory(title)`, matching `/api/v1/events`) and lead-image fields (`image_url`, `image_credit`, `image_link`; batched lookup clamped to first 20 IDs) on `/api/v1/feed/for-you` and `/api/v1/feed/since-last-seen` |
+
+- Reviews: #110 approved at `d02fcf6b2104f0f3c6644d5c3a5a1a20c049a05a`
+  ([comment](https://github.com/Digvijay-Bhota/ai-news-intelligence/pull/110#issuecomment-7761510589)),
+  noting live CLS had to be measured on production after release; #109 got `CHANGES` on `2fbf34c`
+  (category mismatch with `/api/v1/events` and unbounded D1 read cost) and then `APPROVE` on
+  `16227118895228d6793b2253b3f5763c3651da45`
+  ([comment](https://github.com/Digvijay-Bhota/ai-news-intelligence/pull/109#issuecomment-7762712682)).
+- Targets and secrets: `workers/wrangler.toml` names Worker `ai-news-intelligence`, D1 `ai-news-db`
+  (`f174571c-041a-47aa-b59b-78e67b8fe176`), KV `CACHE` (`aa49bafbadca4a8196c164d92fb883e1`) and
+  no `[env.*]`; `frontend/wrangler.toml` names `frontend` with `BACKEND_API` →
+  `ai-news-intelligence`. Auth account `71673e7d06ebcaee3dc383f63545b254`. Secrets by name:
+  `GEMINI_API_KEY` and `HMAC_SECRET` (backend), `HMAC_SECRET` (frontend).
+- Before deploy, backend served `928b4743-868e-4aef-8f5e-dcdae969a44a` (deployed
+  `2026-12-15T10:47:24.007Z`, 100%) and frontend served `79fcdcf7-df15-43fa-aff1-77433e4a0206`
+  (deployed `2026-12-14T13:42:26.738Z`, 100%) — the rollback targets for both.
+- Pre-deploy baseline (part 1, `07:32`): `GET /api/v1/health` HTTP 200 `healthy`; pipeline jobs
+  `5970`–`5972` `completed`, `events_cache` `18` written / `0` failed, TechCrunch `circuit_open`
+  (`697` consecutive failures).
+- D1 recovery bookmark captured in part 1 at `2026-12-16T08:41:39Z`, before backend deploy (no D1
+  change planned; not re-taken in part 2):
+  `00000c9e-0000003e-00005143-bb802e65f5563d19ffea2d7ae1626a3c` (not restored).
+- Timing: both deploys ran inside the preferred minute `40`–`50` UTC deploy window (`08:42:05`–`08:42:20`
+  in part 1, ~18 minutes before the `09:00` cron; `17:41:18`–`17:41:54` in part 2, ~18 minutes before
+  the `18:00` cron).
+
+**Deployment and interruption**:
+
+| Step | Time (UTC) | Before | After |
+|---|---|---|---|
+| Backend deploy (part 1, `wrangler deploy`, no `--env`) | `08:42:05` to `08:42:20` (version `08:42:13.749`, 100% `08:42:15.162`) | `928b4743-868e-4aef-8f5e-dcdae969a44a` | `b4b34567-9da3-4fee-99d9-ed7a7372bed4` (100%) |
+| Interruption | `08:54:53` (scheduled `09:40:15` wakeup) | — | Verification ended past `08:40`–`08:50`; laptop shut down before `09:40:15` fired |
+| Frontend deploy (part 2, `npm run build && wrangler deploy`, no `--env`) | `17:41:18` to `17:41:54` (version `17:41:48.951`, 100% `17:41:50.236`) | `79fcdcf7-df15-43fa-aff1-77433e4a0206` | `9f5dc4b5-fec1-4b01-8854-af90341675f0` (100%) |
+
+**Mixed-version interval (`08:42:13` to `17:41:48`, ~8 h 59 m) and backend checks**:
+
+- New backend `b4b34567` ran with old frontend `79fcdcf7` for ~8 h 59 m with no compatibility
+  errors (PR #109 added optional fields only). All 9 hourly pipeline runs during the interval
+  (`pipeline_jobs` `5974`–`5982`, `09:00:07`–`17:03:15`) completed with `error_message: null`,
+  `failed_stage: null`, `events_cache` `18` written / `0` failed, and `reaction_counts`
+  `written: true`, with zero KV quota failures (and `topics:` KV puts succeeded at `16:50:18` and
+  `17:40:47`; TechCrunch remained `down` at `698` consecutive failures). Jobs `5979`–`5982`
+  (`14:00`–`17:00`) hit the external subrequest budget (`processing_stopped: true`,
+  `stop_reason: "external"`). Post-part-2 job `5983` (`18:00:08`–`18:03:08`) also completed with
+  `events_cache` `18` written / `0` failed.
+- Part 1 backend verification (`08:42`–`08:54`, via old frontend `79fcdcf7`): `/api/v1/health` HTTP
+  200 `healthy` on `b4b34567`; `/api/topics` (2,994), `/api/sources` (6), `/api/feed?limit=5` (5)
+  and `/api/events` (50) all HTTP 200; `/api/feed/for-you?limit=20` HTTP 200 (`18/20` `image_url`,
+  `20/20` `category` key, `13/13` overlapping items matched `/api/events` category);
+  `/api/feed/since-last-seen?limit=20` HTTP 200 (`items: []`, `all_caught_up: true` for fresh
+  session).
+- Status check and part 2 pre-deploy checks (`16:48`–`17:41`, still via `79fcdcf7`): `/`,
+  `/events`, `/foryou`, `/api/sources`, `/api/feed?limit=5`, `/api/events` and
+  `/api/feed/for-you?limit=20` (`18/20` `image_url`, `20/20` `category`, `11/20` non-null) all
+  HTTP 200; `/api/v1/health` HTTP 200 `healthy` at `16:48`, `17:07` and `17:40`.
+- `/api/topics` slowness investigation (about `387 KB` JSON for ~`3,000` topics — `2,994`–`3,031`
+  items; one `30 s` `_read_chunked` timeout then `10.68 s` at `16:50`–`16:52`, all measured from
+  the supervisor's machine):
+  - Warm KV (`topics:` present until `1797441618`, `17:07`–`17:08`): `2`–`6 s` across Python probes
+    (`2.012 s` with TTFB `1.095 s`, `2.298 s` with TTFB `1.336 s`) and `curl` probes (`5.776 s` with
+    TTFB `1.006 s`, `2.796 s` with TTFB `1.260 s`, `2.057 s` with TTFB `1.142 s`), plus one `60 s`
+    `_read_chunked` `TimeoutError` on Python try 3.
+  - Cold KV (`topics:` expired at `17:20:18`, probed `17:40`, then populated until `1797444647`):
+    `curl` try 1 cold miss `12.840 s` (`conn=0.507 s`, `tls=3.277 s`, `ttfb=5.321 s`), try 2 warm
+    `5.376 s` (`ttfb=2.165 s`), try 3 warm `4.145 s` (`ttfb=1.142 s`).
+  - D1 `SELECT COUNT(*) FROM topics WHERE active = 1` took `0.71 ms` (`3,031` active rows);
+    `/cdn-cgi/trace` routed `loc=IN` to European colos (`CDG`, `MAD`, `FRA`) in `0.879`–`1.010 s`.
+  - Assessment: warm KV responses stalled too (up to `5.776 s` and one `60 s` timeout), though the
+    cold miss (`12.840 s`) was the slowest request observed; the ~`387 KB` payload is a known factor.
+    **The network cause is NOT proven** (hypothesis only): these are client-side timings from the
+    supervisor's machine only; compression was not tested, no second network was tried, and no
+    backend-side timing, `wrangler tail`, or direct-backend comparison was taken. Follow-ups: test
+    from a phone on mobile data and examine payload size.
+
+**Verification after part 2 frontend deploy** (`17:41:50`–`18:29`; read-only GETs only; state as of `2026-12-16T18:29Z`):
+
+- `wrangler deployments list`: as of `2026-12-16T18:29Z`, frontend
+  `9f5dc4b5-fec1-4b01-8854-af90341675f0` served 100% and backend
+  `b4b34567-9da3-4fee-99d9-ed7a7372bed4` served 100% (state as of `2026-12-17T14:20:27Z`:
+  frontend `9f5dc4b5` was superseded at `2026-12-16T19:20:48Z` by
+  `cb45c1ef-9fb6-45d9-bab7-6f4bd2d6398a` from PR #112 / `9a07c38`, while backend `b4b34567` remains
+  live).
+- Live HTTP 200 checks (`curl`): `/api/v1/health` (200 `healthy` on `b4b34567`), `/`, `/events`,
+  `/foryou` (SSR HTML contains `foryou-skeleton-grid`),
+  `/events/83c1006c8b22f5cd7ebe67420af07d58240130d60888882f1fd62c49a39677d4` ("States file
+  lawsuit against major AI companies", hero image HTTP 200), `/api/topics` (3,031), `/api/sources`
+  (6), `/api/feed?limit=5` (5) and `/api/events` (50) — all HTTP 200 with no `Set-Cookie`;
+  `/api/feed/for-you?limit=20` HTTP 200 (`19/20` `image_url`, `20/20` `category` key, `15/20`
+  non-null, `Set-Cookie` as designed). (Note: an earlier Python `urllib` call without retries
+  timed out on TLS status read.)
+- **Post-Release-22 deferred matrix result** (`/mnt/devdata/ai-news-release-22-work`, measured
+  before Release 23): `browser-check.mjs` passed `11/12` (`light 1280 events` failed on 1 slow lazy
+  image `the-decoder.com/.../china_ai_chip.png`, which also failed `0/1` in
+  `browser-rerun-light-1280-events.txt`); `foryou-check.mjs` passed `3/4` on run 1 (`light 390`
+  failed run 1 with `hide=20->0` and `other=4` static JS chunks after Reset, and `dark 390` also
+  observed `hide=20->0` without failing `other`) and `1/1` on the warm `light 390` rerun
+  (`hide=20->19`, `4/4` total), reproducing `cls-reload-after-reset=0.176` at `1280x800` (`light`
+  and `dark`, plus `0.033` with profile) that #110 fixed. The `light 390` run 1 `hide=20->0`
+  behavior is the same **UNEXPLAINED and RECURRING** first-run anomaly seen in Release 23 (not a
+  test artifact; Task 52 is investigating).
+- **Post-Release-23 browser matrix** (`/mnt/devdata/ai-news-release-23-work`, unmodified scripts
+  from release 22, Chromium `light/dark` x `390x844`/`1280x800`, 0 non-GET requests):
+  - `browser-check.mjs` (`EVENT_HASH=83c1006c…`, `HOLD_MS=6000`): run 1 (`SETTLE_MS=1500` default)
+    passed `5/12` — `event` passed `4/4` (`tile` visible `opacity: 1` behind pending image, loaded
+    image `opacity: 1` from `platform.theverge.com`, `altIsTitle=true`, `Image: The Verge`,
+    `Original: theverge.com ↗`, `cls<=0.013`) and `dark 1280 events` passed (`42/42` images,
+    `cls=0.015`); the other 7 `home`/`events` cases failed only on 6–9 bottom lazy images still
+    inside the `6,000 ms` hold when `SETTLE_MS=1500` ended. Re-running `PAGES=home,events` with
+    `HOLD_MS=6000` and `SETTLE_MS=9000` passed **`8/8`** (`12/12` combined: `/` `23` images each,
+    `cls<=0.001`; `/events` `43` images each, `cls<=0.094` at 390 and `<=0.015` at 1280; 0
+    console/page/HTTP errors, 0 overflow, 0 broken images).
+  - `foryou-check.mjs` (production proof for #110): run 1 passed `2/4` — **`light` and `dark
+    1280` both passed with `0` CLS across all 4 measurements** (`cls-first=0`,
+    `cls-reload-no-profile=0`, `cls-reload-with-profile=0`, `cls-reload-after-reset=0`, confirming
+    the `0.176` desktop Reset+reload CLS is gone); `light/dark 390` failed run 1 (the first cold
+    run) with an **UNEXPLAINED and RECURRING** first-run anomaly where Hide emptied/nearly emptied
+    the list (`hide=20->0` in `light`, `20->1` in `dark`) and reload CLS hit `0.257`
+    (`cls-reload-with-profile=0.257` in both, `cls-reload-after-reset=0.257` in `light`), alongside
+    static JS chunk `other` requests (`other=4` after Reset in `light`, `other=2` after Hide in
+    `dark`). Static chunk timing does not explain `hide=20->0/1` or the `0.257` reload CLS; like in
+    Release 22 run 1 (`light 390`), it occurs only on the first cold run and passes warm on rerun
+    (`VP=390` rerun passed **`2/2`**, `hide=20->19`, `0` CLS across all 4 checks in both `light` and
+    `dark`). Not a test artifact; **Task 52 is investigating**. Expected Next `rsc` prefetches and
+    lazy image GETs still occur on Hide/Reset/scroll (`0` API / `0` non-GET requests).
+  - `/foryou` card images (read-only Playwright scroll check): `15/15` visible card `<img>` elements
+    at `1280x800` (5 sidebar cards omit images by design; `visibleTiles=0`) and `20/20` at
+    `390x844` (`visibleTiles=0`), all `naturalWidth > 0`, `0` broken/pending, all on allow-listed
+    hosts (`media.thenextweb.com`, `the-decoder.com`, `images.siliconangle.com`,
+    `platform.theverge.com`).
+- No D1 Time Travel restore and no rollback were performed.
+
+**Not verified** (honestly left unverified in this release):
+
+- `/api/feed/since-last-seen?limit=20` with a non-empty returning session after the `09:00`–`18:00`
+  crons (part 1 checked a fresh session at `08:53` UTC: HTTP 200, `items: []`, `all_caught_up:
+  true`; non-empty item fields remain covered by PR #109's tests).
+- Full local `workers/` test suite (part 1 ran `typecheck` + 3 focused files / 37 tests; Workers CI
+  on `8c58a27` covered the full backend suite).
+- Live `wrangler tail` during an hourly cron or `/api/topics` probe (lack of KV quota errors was
+  verified from `pipeline_jobs` `5974`–`5983` `events_cache` 18/18, `reaction_counts` written, and
+  `topics:` KV writes succeeding at `16:50:18` and `17:40:47`, not live console tailing).
+- Authenticated/write routes (`POST /api/suggestions`, community writes, reactions, `ack-seen`,
+  `read-event`, follows/preferences POSTs) and clicking into external story links (all verification
+  was read-only GETs).
+- `browser-check.mjs` `12/12` in a single un-split invocation (`event` `4/4` passed in run 1;
+  `home,events` `8/8` passed in the `SETTLE_MS=9000` rerun) and `foryou-check.mjs` `4/4` in a
+  single run (`1280` `2/2` in run 1; `390` `2/2` in rerun).
+- Cause of the unexplained, recurring `390` first-run `/foryou` anomaly (`hide=20->0/1` and `0.257`
+  reload CLS alongside static chunk `other` requests on the first cold run, passing warm on rerun;
+  Task 52 is investigating).
+- Cause of `/api/topics` slowness and timeouts (client-side timings from the supervisor's machine
+  only; compression not tested, no second network tried, no backend-side timing, `wrangler tail`, or
+  direct-backend comparison).
+
+**Rollback** (not performed): newest first — `npx wrangler rollback
+79fcdcf7-df15-43fa-aff1-77433e4a0206 --name frontend -m "<reason>"` then `npx wrangler rollback
+928b4743-868e-4aef-8f5e-dcdae969a44a --name ai-news-intelligence -m "<reason>"`. Note: because
+frontend `9f5dc4b5-fec1-4b01-8854-af90341675f0` was later superseded by
+`cb45c1ef-9fb6-45d9-bab7-6f4bd2d6398a` (PR #112 / `9a07c38` at `2026-12-16T19:20:48Z`), rolling
+the frontend back to `79fcdcf7…` would also undo PR #112.
+
+**Backlog**:
+
+- TechCrunch (`source_id: 1`) remains `down` with its circuit breaker open (`Forbidden`, `698`
+  consecutive failures at `17:09` UTC).
+- `/api/topics` returns ~`387 KB` JSON for ~`3,000` topics and showed `2`–`6 s` warm responses, one
+  `60 s` timeout, and a `12.84 s` cold miss from the supervisor's machine (D1 `0.71 ms`); network
+  cause is **not proven** (compression not tested, no second network tried). Follow-ups: test from
+  a phone on mobile data and examine payload size.
+- **UNEXPLAINED and RECURRING** `390x844` first-run `/foryou` anomaly (seen in Release 22 run 1
+  `light 390` and Release 23 run 1 `light`/`dark 390`, only on the first cold run, passes warm on
+  rerun): Hide empties/nearly empties the list (`hide=20->0/1`) and reload CLS hits `0.257`
+  alongside static JS chunk `other` requests; not a test artifact; **Task 52 is investigating**.
+
+### Release 24 (frontend only, post-hoc record) — 2026-12-16 (`9a07c3826a6bab7b88cea01cfe68cf030ae996c3`)
+
+> **State as of `2026-12-17T14:20:27Z`:** Live frontend is `cb45c1ef-9fb6-45d9-bab7-6f4bd2d6398a`
+> (100%); backend remains untouched at `b4b34567-9da3-4fee-99d9-ed7a7372bed4` (100%).
+
+- **Source and review**: PR #112 (`feat(frontend): add a share image to page link previews`:
+  `frontend/public/og.png`, `frontend/src/app/layout.tsx`, `frontend/src/lib/social-metadata.ts`,
+  `frontend/tests/share-metadata.test.tsx`, adding `og.png` plus `og:image` and `twitter:image`)
+  opened `2026-12-16T19:01:57Z` (`19:01Z`) and squash-merged `2026-12-16T19:07:11Z` (`19:07Z`) as
+  `9a07c3826a6bab7b88cea01cfe68cf030ae996c3` (`9a07c38`) with **no independent review before
+  merge** (a post-merge Claude Code review is requested). Workers CI (`49880337685`) and Frontend
+  CI (`49880337715`) passed on `9a07c38`. No backend, `d1/`, or `wrangler.toml` changes.
+- **Deployment and recovery baseline**:
+  - Frontend only deployed as `cb45c1ef-9fb6-45d9-bab7-6f4bd2d6398a` (100% at
+    `2026-12-16T19:20:48.883Z` / `19:20:48Z`), superseding `9f5dc4b5-fec1-4b01-8854-af90341675f0`.
+    Deployed at minute `20` UTC — allowed (outside the `55`–`05` cron freeze), though outside the
+    preferred `40`–`50` window. Backend untouched at `b4b34567-9da3-4fee-99d9-ed7a7372bed4`.
+  - Rollback target: `9f5dc4b5-fec1-4b01-8854-af90341675f0` (`npx wrangler rollback
+    9f5dc4b5-fec1-4b01-8854-af90341675f0 --name frontend -m "<reason>"`, not performed).
+  - D1 recovery bookmark captured at `2026-12-16T19:14Z`:
+    `00000cbe-00000142-00005143-b275fb4a474e4fdd37d229d975c20e89` (not restored).
+- **At deploy time**: runbook smoke checks were not run at the time; `/og.png` returned HTTP `404`
+  about `2 s` after deploy, then HTTP `200` `image/png` (`35,556` bytes) — probably edge
+  propagation, unproven.
+- **Post-hoc read-only smoke verification** (GET/HEAD only, run `2026-12-17T14:18Z`–`14:19Z` UTC,
+  `0` non-GET requests):
+  - `wrangler deployments list` (no `--env`): frontend `cb45c1ef-9fb6-45d9-bab7-6f4bd2d6398a` at
+    100% (`2026-12-16T19:20:48.883Z`), backend `b4b34567-9da3-4fee-99d9-ed7a7372bed4` at 100%
+    (`2026-12-16T08:42:15.162Z`).
+  - HTTP `200` on `/`, `/events`, `/foryou`, and event page
+    `/events/28ab697edeaf4c33baa665fb5fa8884928b46475744916973b7cffd17e3b5b6a` ("Google FTC
+    Settlement").
+  - Home page `<head>` (verified in raw HTML and Chromium DOM): `meta[property="og:image"]` is
+    `https://frontend.ai-news-intelligence.workers.dev/og.png` (`1200`x`630`), `meta[name="twitter:card"]`
+    is `summary_large_image`, and `meta[name="twitter:image"]` is
+    `https://frontend.ai-news-intelligence.workers.dev/og.png` — both absolute `https://` URLs
+    pointing at `/og.png`.
+  - `GET /og.png` (succeeded on attempt 1): HTTP `200`, `Content-Type: image/png`, `35,556` bytes;
+    PNG `IHDR` header reports `1200x630` pixels (ideal `1200x630` size for LinkedIn).
+  - Chromium read-only check on `/` at `1280x800` and `390x844` (GET/HEAD only, `0` blocked
+    non-GETs): HTTP `200`, `0` console errors, `0` page errors, `0` failed requests, `0` HTTP
+    `>=400` responses, `0` horizontal overflow (`25` `main article` elements).
+- **Not verified**: post-merge Claude Code review for PR #112 (requested); full `browser-check.mjs`
+  / `foryou-check.mjs` matrix against `cb45c1ef` (only `/` was checked in Chromium here; `/events`,
+  `/foryou`, and `/events/<hash>` were checked by HTTP 200 GET); live external LinkedIn/Twitter
+  preview fetcher.
+
 Record each future release here in the same form.
