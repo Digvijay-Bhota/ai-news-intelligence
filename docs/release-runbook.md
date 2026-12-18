@@ -2644,4 +2644,82 @@ the frontend back to `79fcdcf7…` would also undo PR #112.
   `/foryou`, and `/events/<hash>` were checked by HTTP 200 GET); live external LinkedIn/Twitter
   preview fetcher.
 
+### Release 25 — 2026-12-17 (aborted before deploy): Frontend (PR #113) attempted on 2026-12-17 and aborted before deploy at 15:39 UTC because D1's daily read limit was exceeded; nothing was deployed.
+
+### Release 26 (backend only) — 2026-12-18 (`d2ac6cc4adbd043f8d590e6e4d3994105d79cf18`)
+
+Released PR #114 (`perf(workers): cut D1 row reads for feed, catch-up, and active-event queries (53)`,
+merged `2026-12-18T08:23:59Z` as `d2ac6cc4adbd043f8d590e6e4d3994105d79cf18`, head `18ab6827848a28b856b2d240b41769bc1abe65d8`).
+**Backend only**: `git diff --stat 61b9871 d2ac6cc -- workers frontend` changed only
+`workers/src/db/client.ts` and `workers/tests/d1-query-row-reads.test.ts` (PR #113 `8d4542a` in
+`frontend/` on `main` was intentionally not deployed here). No migration, no `d1/`, no
+`wrangler.toml`, and no lockfile change. Workers CI (`50256429095`) and Frontend CI (`50256429090`)
+passed on `d2ac6cc4adbd043f8d590e6e4d3994105d79cf18`. Deployed manually with Wrangler `3.114.17`
+from clean, locked worktree `/mnt/devdata/ai-news-intelligence-release-d2ac6cc` pinned to `d2ac6cc`.
+Local validation in `workers/`: `npm ci`, `npm run typecheck`, `77` Workers test files (`1,169`
+tests, batched 2 files per run matching Workers CI), `4` ledger test files (`64` tests), and
+`wrangler deploy --dry-run` (`390.21 KiB` / `85.36 KiB` gzip) all passed. Times are UTC.
+
+- **Pre-release state and recovery baseline** (read-only):
+  - Targets checked: `workers/wrangler.toml` (`ai-news-intelligence`, D1 `ai-news-db` /
+    `f174571c-041a-47aa-b59b-78e67b8fe176`, KV `CACHE` / `aa49bafbadca4a8196c164d92fb883e1`, no
+    `[env.*]`), `frontend/wrangler.toml` (`BACKEND_API` → `ai-news-intelligence`). Account
+    `71673e7d06ebcaee3dc383f63545b254`. Secrets by name: `GEMINI_API_KEY` and `HMAC_SECRET`
+    (backend), `HMAC_SECRET` (frontend).
+  - Before deploy, backend served `b4b34567-9da3-4fee-99d9-ed7a7372bed4`
+    (`2026-12-16T08:42:15.162Z`, 100%) — rollback target — and frontend served
+    `cb45c1ef-9fb6-45d9-bab7-6f4bd2d6398a` (`2026-12-16T19:20:48.883Z`, 100%, untouched).
+  - Baseline: `pipeline_jobs` id `6021` (`08:00:07Z`–`08:00:23Z`) `completed` with
+    `error_message: null`. `wrangler d1 insights ai-news-db --timePeriod 1d` showed the
+    pre-optimization `/api/v1/feed/for-you` candidate query averaging `86,572` rows read (`62` runs,
+    `5,367,464` total reads, `68.51 ms` avg; plus `668` avg in `loadLeadImages`),
+    `/api/v1/feed/since-last-seen` averaging `29,195` rows read (`36` runs, `1,051,020` total),
+    and `getRecentActiveEvents(5)` averaging `14,052` rows read (`20` runs).
+  - D1 Time Travel bookmark captured at `2026-12-18T08:41:04Z` before deploy:
+    `00000cf3-00000002-00005145-e1f39b9ed51f91acf0c2401d566f6a15` (not restored).
+- **Deployment**:
+  - Backend deploy (`wrangler deploy`, no `--env`): `2026-12-18T08:41:25Z` to `08:41:37Z` (version
+    created `08:41:30.934Z`, 100% active `08:41:32.187Z`, within the `40`–`48` UTC window) →
+    `eb1237a7-6320-4364-9e63-4bdf4fc55c26` (100%).
+  - Frontend: not deployed (remained on `cb45c1ef-9fb6-45d9-bab7-6f4bd2d6398a`). No migration.
+- **Verification** (GET-only, low read usage, `9` total `/api/feed/for-you` calls, no browser matrix, no POSTs):
+  - `GET https://ai-news-intelligence.ai-news-intelligence.workers.dev/api/v1/health`
+    (`08:42:02Z`): HTTP `200` `healthy`, `degraded_reasons: []`,
+    `deployment.version_id: "eb1237a7-6320-4364-9e63-4bdf4fc55c26"`, `deployed_at: 1797583290`,
+    `sources` `6` active / `5` healthy / `1` breaker open.
+  - `GET https://frontend.ai-news-intelligence.workers.dev/api/feed/for-you?limit=20` (`08:42:05Z`,
+    plus 8 additional GETs at `09:07Z` = `9` total): HTTP `200`, `success: true`, `20` items
+    (`total: 50`), expected JSON shape and identical field names across `items`, `meta`,
+    `since_last_seen`, and lead-image fields.
+  - `GET https://frontend.ai-news-intelligence.workers.dev/api/feed/since-last-seen?limit=20`
+    (`08:42:05Z`, same session): HTTP `200`, `success: true`, `items: []`,
+    `meta: { total_changed_events: 0, acknowledged_through: 1797583323, all_caught_up: true, limit: 20, offset: 0 }`,
+    expected JSON shape and identical field names.
+  - **D1 row-read reduction** (`wrangler d1 insights ai-news-db --timePeriod 1h --count 100 --sort-by reads --json`
+    at `09:18Z`):
+    - Windowed active-event ID probe (`SELECT e.id FROM articles_raw a ... LIMIT 50`): `2,606` avg
+      rows read (`14` runs, `0.94 ms` avg).
+    - Top-50 candidate projection (`WITH active_events AS (... FROM (SELECT value AS id FROM json_each(?1)) te ...)`):
+      `1,467` avg rows read (`20` runs, `1.83 ms` avg).
+    - Combined candidate queries dropped from **`86,572` rows/call** before to **`4,073` rows/call**
+      after (`~95.3%` reduction; `~4,371` rows/call including `loadLeadImages` `296`,
+      `user_event_reads` `1`, and `users` `1`), well under `20,000`.
+  - **Post-`09:00 UTC` cron check** (`09:05:45Z`–`09:06:08Z`):
+    - `pipeline_jobs` id `6022`: `completed` (`1797584407`–`1797584459` / `09:00:07Z`–`09:00:59Z`),
+      `error_message: null`, `failed_stage: null`, `stale_jobs_recovered: 0`.
+    - Sources: Ars Technica (`20`/`0`), SiliconANGLE (`30`/`0`), The Decoder (`10`/`1`), The Next
+      Web (`10`/`1`), The Verge (`10`/`0`) all `healthy`; TechCrunch `down` (`circuit_open`,
+      `Forbidden`, `704` consecutive failures, pre-existing).
+    - Processing: `attempted: 2`, `succeeded: 2`, `failed: 0`, `deferred: 0`; briefs: `events: 5`,
+      `generated: 2`, `failed: 0`; `d1_queries: 135`, `subrequests: { external: 14, kv: 27 }`,
+      `events_cache: { shapes: 18, written: 18, failed: 0 }`, `reaction_counts: { written: true }`.
+    - `source_health`: `5` healthy, `1` down (TechCrunch). `MAX(articles_raw.created_at)` advanced
+      to `1797584412` (`09:00:12Z`).
+    - `GET /api/v1/health` (`09:06:02Z`): HTTP `200` `healthy`,
+      `pipeline.last_success_at: 1797584459`, `deployment.version_id: "eb1237a7-6320-4364-9e63-4bdf4fc55c26"`.
+- **Not verified**: `getSinceLastSeenEvents` with non-empty returning updates (caught-up path
+  verified live; non-empty path covered by PR #114 tests); live `wrangler tail`.
+- **Rollback** (not performed): `npx wrangler rollback b4b34567-9da3-4fee-99d9-ed7a7372bed4 --name ai-news-intelligence -m "<reason>"`.
+  Frontend untouched (`cb45c1ef-9fb6-45d9-bab7-6f4bd2d6398a`); no migration applied.
+
 Record each future release here in the same form.
