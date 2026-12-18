@@ -909,25 +909,48 @@ export class DbClient {
       LIMIT ?1
     `;
 
-    if (limit >= 0) {
+    if (limit === 0) {
+      return [];
+    }
+
+    if (limit > 0) {
+      type RecentRow = {
+        id: number;
+        event_hash: string;
+        title: string;
+        description: string | null;
+        severity: string;
+        sort_ts: number | null;
+      };
       const since = nowSeconds - ACTIVE_WINDOW_SECONDS;
-      // Branch 1 bounds dated events via idx_articles_raw_published_at; Branch 2 preserves recent
-      // active events with no dated articles (whose COALESCE(MAX(a.published_at), e.created_at) >= since).
-      const windowQuery = `
-      WITH candidate_ids AS (
-        SELECT id FROM (
-          SELECT e.id, MAX(a.published_at) AS sort_ts
-          FROM articles_raw a
-          CROSS JOIN article_events ae ON ae.article_raw_id = a.id
-          CROSS JOIN events e ON e.id = ae.event_id
-          WHERE a.published_at >= ?1 AND e.status = 'active'
-          GROUP BY e.id
-          ORDER BY sort_ts DESC, e.id ASC
-          LIMIT ?2
-        )
-        UNION
-        SELECT id FROM (
-          SELECT e.id, e.created_at AS sort_ts
+      // Bounded dated-window probe via idx_articles_raw_published_at; if fewer than limit
+      // events exist here, skip the full-table undated scan and run fallbackQuery once.
+      const datedWindowQuery = `
+        SELECT
+          e.id,
+          e.event_hash,
+          e.title,
+          e.description,
+          e.severity,
+          COALESCE(MAX(a.published_at), e.created_at) AS sort_ts
+        FROM articles_raw a
+        CROSS JOIN article_events ae ON ae.article_raw_id = a.id
+        CROSS JOIN events e ON e.id = ae.event_id
+        WHERE a.published_at >= ?1 AND e.status = 'active'
+        GROUP BY e.id
+        ORDER BY COALESCE(MAX(a.published_at), e.created_at) DESC, e.id ASC
+        LIMIT ?2
+      `;
+      const datedRes = await this.db
+        .prepare(datedWindowQuery)
+        .bind(since, limit)
+        .all<RecentRow>();
+      const datedRows = datedRes.results ?? [];
+      if (datedRows.length >= limit) {
+        const minSortTs = datedRows[datedRows.length - 1].sort_ts ?? since;
+        // Only undated active events with created_at >= minSortTs can displace the top-limit dated events.
+        const undatedWindowQuery = `
+          SELECT e.id, e.event_hash, e.title, e.description, e.severity, e.created_at AS sort_ts
           FROM events e
           WHERE e.status = 'active'
             AND e.created_at >= ?1
@@ -937,26 +960,21 @@ export class DbClient {
               JOIN articles_raw a ON a.id = ae.article_raw_id
               WHERE ae.event_id = e.id AND a.published_at IS NOT NULL
             )
-          ORDER BY sort_ts DESC, e.id ASC
+          ORDER BY e.created_at DESC, e.id ASC
           LIMIT ?2
-        )
-      )
-      SELECT e.id, e.event_hash, e.title, e.description, e.severity
-      FROM candidate_ids c
-      CROSS JOIN events e ON e.id = c.id
-      LEFT JOIN article_events ae ON e.id = ae.event_id
-      LEFT JOIN articles_raw a ON ae.article_raw_id = a.id AND a.published_at >= ?1
-      GROUP BY e.id
-      ORDER BY COALESCE(MAX(a.published_at), e.created_at) DESC, e.id ASC
-      LIMIT ?2
-    `;
-      const windowRes = await this.db
-        .prepare(windowQuery)
-        .bind(since, limit)
-        .all<{ id: number; event_hash: string; title: string; description: string | null; severity: string }>();
-      const windowRows = windowRes.results ?? [];
-      if (windowRows.length >= limit) {
-        return windowRows;
+        `;
+        const undatedRes = await this.db
+          .prepare(undatedWindowQuery)
+          .bind(minSortTs, limit)
+          .all<RecentRow>();
+        const combined = [...datedRows, ...(undatedRes.results ?? [])];
+        combined.sort((a, b) => {
+          const aTs = a.sort_ts ?? 0;
+          const bTs = b.sort_ts ?? 0;
+          if (bTs !== aTs) return bTs - aTs;
+          return a.id - b.id;
+        });
+        return combined.slice(0, limit).map(({ sort_ts: _s, ...row }) => row);
       }
     }
 
@@ -1651,33 +1669,41 @@ export class DbClient {
     }
 
     // EventChangeCursor > ack iff at least one of its 5 constituent timestamps > ack.
-    // Branch 1 drives from idx_articles_raw_published_at so caught-up/new visitors read 0 articles.
+    // Because max(S_1..S_5) > ack equals max({S_k : S_k > ack}), taking the top-50
+    // event_ids by MAX(ts) DESC, event_id DESC matches catch_up_candidates' LIMIT 50
+    // and bounds catchUpQuery to at most 50 events even for long-absent visitors.
     const changedRes = await this.db
       .prepare(
-        `SELECT ae.event_id
-         FROM articles_raw a
-         CROSS JOIN article_events ae ON ae.article_raw_id = a.id
-         CROSS JOIN events e ON e.id = ae.event_id
-         WHERE a.published_at > ?1 AND e.status = 'active'
-         UNION
-         SELECT id AS event_id
-         FROM events
-         WHERE status = 'active' AND COALESCE(started_at, created_at, 0) > ?1
-         UNION
-         SELECT b.event_id
-         FROM event_briefs b
-         CROSS JOIN events e ON e.id = b.event_id
-         WHERE b.status = 'completed' AND b.updated_at > ?1 AND e.status = 'active'
-         UNION
-         SELECT nd.event_id
-         FROM event_narrative_deltas nd
-         CROSS JOIN events e ON e.id = nd.event_id
-         WHERE nd.status = 'completed' AND nd.created_at > ?1 AND e.status = 'active'
-         UNION
-         SELECT cc.event_id
-         FROM event_claim_comparisons cc
-         CROSS JOIN events e ON e.id = cc.event_id
-         WHERE cc.status = 'completed' AND cc.created_at > ?1 AND e.status = 'active'`
+        `SELECT event_id
+         FROM (
+           SELECT ae.event_id, a.published_at AS ts
+           FROM articles_raw a
+           CROSS JOIN article_events ae ON ae.article_raw_id = a.id
+           CROSS JOIN events e ON e.id = ae.event_id
+           WHERE a.published_at > ?1 AND e.status = 'active'
+           UNION ALL
+           SELECT id AS event_id, COALESCE(started_at, created_at, 0) AS ts
+           FROM events
+           WHERE status = 'active' AND COALESCE(started_at, created_at, 0) > ?1
+           UNION ALL
+           SELECT b.event_id, b.updated_at AS ts
+           FROM event_briefs b
+           CROSS JOIN events e ON e.id = b.event_id
+           WHERE b.status = 'completed' AND b.updated_at > ?1 AND e.status = 'active'
+           UNION ALL
+           SELECT nd.event_id, nd.created_at AS ts
+           FROM event_narrative_deltas nd
+           CROSS JOIN events e ON e.id = nd.event_id
+           WHERE nd.status = 'completed' AND nd.created_at > ?1 AND e.status = 'active'
+           UNION ALL
+           SELECT cc.event_id, cc.created_at AS ts
+           FROM event_claim_comparisons cc
+           CROSS JOIN events e ON e.id = cc.event_id
+           WHERE cc.status = 'completed' AND cc.created_at > ?1 AND e.status = 'active'
+         )
+         GROUP BY event_id
+         ORDER BY MAX(ts) DESC, event_id DESC
+         LIMIT 50`
       )
       .bind(acknowledgedThrough)
       .all<{ event_id: number }>();
@@ -1733,27 +1759,6 @@ export class DbClient {
       WITH target_events AS (
         SELECT value AS event_id FROM json_each(?1)
       ),
-      event_briefs_agg AS (
-        SELECT b.event_id, MAX(b.version) AS brief_version, MAX(b.updated_at) AS brief_updated_at
-        FROM target_events te
-        CROSS JOIN event_briefs b ON b.event_id = te.event_id
-        WHERE b.status = 'completed'
-        GROUP BY b.event_id
-      ),
-      event_deltas_agg AS (
-        SELECT nd.event_id, MAX(nd.created_at) AS delta_created_at
-        FROM target_events te
-        CROSS JOIN event_narrative_deltas nd ON nd.event_id = te.event_id
-        WHERE nd.status = 'completed'
-        GROUP BY nd.event_id
-      ),
-      event_claims_agg AS (
-        SELECT cc.event_id, MAX(cc.version) AS claim_version, MAX(cc.created_at) AS claim_created_at
-        FROM target_events te
-        CROSS JOIN event_claim_comparisons cc ON cc.event_id = te.event_id
-        WHERE cc.status = 'completed'
-        GROUP BY cc.event_id
-      ),
       event_activity AS (
         SELECT
           e.id,
@@ -1767,18 +1772,15 @@ export class DbClient {
           MAX(a.published_at) as last_published_at,
           COUNT(DISTINCT ae.article_raw_id) as article_count,
           COUNT(DISTINCT a.source_id) as source_count,
-          eb.brief_version,
-          eb.brief_updated_at,
-          ed.delta_created_at,
-          ec.claim_version,
-          ec.claim_created_at
+          (SELECT MAX(b.version) FROM event_briefs b WHERE b.event_id = e.id AND b.status = 'completed') as brief_version,
+          (SELECT MAX(b.updated_at) FROM event_briefs b WHERE b.event_id = e.id AND b.status = 'completed') as brief_updated_at,
+          (SELECT MAX(nd.created_at) FROM event_narrative_deltas nd WHERE nd.event_id = e.id AND nd.status = 'completed') as delta_created_at,
+          (SELECT MAX(cc.version) FROM event_claim_comparisons cc WHERE cc.event_id = e.id AND cc.status = 'completed') as claim_version,
+          (SELECT MAX(cc.created_at) FROM event_claim_comparisons cc WHERE cc.event_id = e.id AND cc.status = 'completed') as claim_created_at
         FROM target_events te
         CROSS JOIN events e ON e.id = te.event_id
         LEFT JOIN article_events ae ON e.id = ae.event_id
         LEFT JOIN articles_raw a ON ae.article_raw_id = a.id
-        LEFT JOIN event_briefs_agg eb ON e.id = eb.event_id
-        LEFT JOIN event_deltas_agg ed ON e.id = ed.event_id
-        LEFT JOIN event_claims_agg ec ON e.id = ec.event_id
         WHERE e.status = 'active'
         GROUP BY e.id
       ),

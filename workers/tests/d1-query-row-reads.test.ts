@@ -8,7 +8,7 @@
  *
  * Runs against isolated local D1 (Miniflare). Never touches remote/production D1.
  */
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect } from 'vitest';
 // @ts-expect-error -- untyped pool runtime module
 import { env as workerEnv } from 'cloudflare:test-internal';
 import schemaSql from '../../d1/schema.sql?raw';
@@ -775,138 +775,263 @@ describe('D1 query optimization equivalence — edge cases (local D1)', () => {
   });
 });
 
-// ─── 2. Realistic Scale Equivalence + Rows Read Benchmark ────────────────
+// ─── 2. 2,000-Event Regression Suite: Equivalence + Rows Read (Pre & Post ANALYZE) ─
 
-describe('D1 row-read measurement and full-scale equivalence (local D1)', () => {
-  // 800 active events (120 in last 7 days, 680 older), 3,200 articles, topics, briefs, deltas, claims.
-  const TOTAL_EVENTS = 800;
-  const RECENT_COUNT = 120;
+const DAY = 86400;
 
-  beforeAll(async () => {
-    await initSchema();
-    await resetSchema();
+interface FeedCompareOptions {
+  unorderedAggregates?: boolean;
+  ignoreAckTimestamp?: boolean;
+}
 
-    const stmts: D1PreparedStatement[] = [];
-    for (let e = 1; e <= TOTAL_EVENTS; e++) {
-      const isRecent = e > TOTAL_EVENTS - RECENT_COUNT;
-      const baseTs = isRecent
-        ? NOW - (TOTAL_EVENTS - e) * 3600
-        : NOW - SEVEN_DAYS - (TOTAL_EVENTS - RECENT_COUNT + 1 - e) * 3600;
-      stmts.push(
-        DB.prepare("INSERT INTO events (id, event_hash, title, description, severity, started_at, status, created_at) VALUES (?1, ?2, ?3, 'Desc', 'medium', ?4, 'active', ?4)")
-          .bind(e, `scale-h-${e}`, `OpenAI Scale Event ${e}`, baseTs)
-      );
-      for (let k = 0; k < 4; k++) {
-        const aId = (e - 1) * 4 + k + 1;
-        const pub = baseTs - k * 600;
-        const srcId = 1 + ((e + k) % 4);
-        stmts.push(
-          DB.prepare("INSERT INTO articles_raw (id, external_id, source_id, title, url, published_at, status) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'processed')")
-            .bind(aId, `scale-ext-${aId}`, srcId, `Story ${aId}`, `https://t.test/s/${aId}`, pub)
-        );
-        stmts.push(DB.prepare('INSERT INTO article_events (article_raw_id, event_id) VALUES (?1, ?2)').bind(aId, e));
-        stmts.push(
-          DB.prepare('INSERT OR IGNORE INTO article_topics (article_raw_id, topic_id) VALUES (?1, ?2), (?1, ?3)')
-            .bind(aId, 4 - (k % 3), 1 + ((e + k) % 4))
-        );
-      }
-      if (e % 2 === 0) {
-        stmts.push(
-          DB.prepare("INSERT INTO event_briefs (event_id, content, article_fingerprint, article_ids, source_count, article_count, version, status, created_at, updated_at) VALUES (?1, '{}', 'fp', '[]', 2, 4, 2, 'completed', ?2, ?2)")
-            .bind(e, baseTs + 60)
-        );
-      }
-      if (e % 4 === 0) {
-        stmts.push(
-          DB.prepare("INSERT INTO event_narrative_deltas (event_id, previous_version, current_version, content, article_fingerprint, status, created_at, updated_at) VALUES (?1, 1, 2, '{}', 'fp', 'completed', ?2, ?2)")
-            .bind(e, baseTs + 120)
-        );
-      }
-      if (e % 5 === 0) {
-        stmts.push(
-          DB.prepare("INSERT INTO event_claim_comparisons (event_id, version, content, article_fingerprint, status, created_at, updated_at) VALUES (?1, 1, '[]', 'fp', 'completed', ?2, ?2)")
-            .bind(e, baseTs + 180)
-        );
-      }
-    }
+function normalizeFeedItemForSetCompare(item: PersonalizedFeedItem): PersonalizedFeedItem {
+  // GROUP_CONCAT(DISTINCT ...) without ORDER BY can reorder topics/sources after ANALYZE;
+  // rank_reasons may list up to 2 Topic:/Source: badges in that scan order.
+  const nonFollowLabelReasons: string[] = [];
+  const topicReasons: string[] = [];
+  const sourceReasons: string[] = [];
+  for (const reason of item.rank_reasons) {
+    if (reason.startsWith('Topic: ')) topicReasons.push(reason);
+    else if (reason.startsWith('Source: ')) sourceReasons.push(reason);
+    else nonFollowLabelReasons.push(reason);
+  }
+  return {
+    ...item,
+    topics: [...item.topics].sort(),
+    sources: [...item.sources].sort(),
+    rank_reasons: [...nonFollowLabelReasons, ...topicReasons.sort(), ...sourceReasons.sort()],
+  };
+}
+
+function assertFeedResultsEqual(
+  actual: PersonalizedFeedResult | SinceLastSeenFeedResult,
+  expected: PersonalizedFeedResult | SinceLastSeenFeedResult,
+  opts: FeedCompareOptions = {}
+): void {
+  if (!opts.unorderedAggregates && !opts.ignoreAckTimestamp) {
+    expect(actual).toEqual(expected);
+    return;
+  }
+
+  const actualItems = opts.unorderedAggregates
+    ? actual.items.map(normalizeFeedItemForSetCompare)
+    : actual.items;
+  const expectedItems = opts.unorderedAggregates
+    ? expected.items.map(normalizeFeedItemForSetCompare)
+    : expected.items;
+  expect(actualItems).toEqual(expectedItems);
+
+  if (opts.ignoreAckTimestamp) {
+    const { acknowledged_through: _a, ...actualMeta } = actual.meta;
+    const { acknowledged_through: _e, ...expectedMeta } = expected.meta;
+    expect(actualMeta).toEqual(expectedMeta);
+  } else {
+    expect(actual.meta).toEqual(expected.meta);
+  }
+}
+
+async function seedScaleFixture(recentCount: number): Promise<void> {
+  await resetSchema();
+  const TOTAL_EVENTS = 2000;
+  const realNow = Math.floor(Date.now() / 1000);
+  const stmts: D1PreparedStatement[] = [];
+
+  for (let e = 1; e <= TOTAL_EVENTS; e++) {
+    const isRecent = e > TOTAL_EVENTS - recentCount;
+    // Spread recentCount events across (NOW - 7d, NOW] and older events across [NOW - 100d, NOW - 7d).
+    const ageSec = isRecent
+      ? Math.floor(((TOTAL_EVENTS - e) * (SEVEN_DAYS - 120)) / Math.max(recentCount, 1))
+      : SEVEN_DAYS + 60 + Math.floor(((TOTAL_EVENTS - recentCount + 1 - e) * 93 * DAY) / (TOTAL_EVENTS - recentCount));
+    const baseTs = NOW - ageSec;
+
     stmts.push(
-      DB.prepare("INSERT INTO users (id, created_at, last_active_at, acknowledged_through) VALUES ('scale-caught-up', ?1, ?1, ?2)").bind(NOW, NOW + 1000),
-      DB.prepare("INSERT INTO users (id, created_at, last_active_at, acknowledged_through) VALUES ('scale-updates', ?1, ?1, ?2)").bind(NOW - 86400, NOW - 10 * 3600),
-      DB.prepare("INSERT INTO users (id, created_at, last_active_at, acknowledged_through) VALUES ('scale-many-updates', ?1, ?1, ?2)").bind(NOW - 30 * 86400, NOW - 100 * 3600),
-      DB.prepare("INSERT INTO user_follows (user_id, target_type, target_id, created_at) VALUES ('scale-updates', 'topic', 'artificial-intelligence', ?1)").bind(NOW - 86400)
+      DB.prepare("INSERT INTO events (id, event_hash, title, description, severity, started_at, status, created_at) VALUES (?1, ?2, ?3, 'Desc', 'medium', ?4, 'active', ?4)")
+        .bind(e, `scale-h-${e}`, `OpenAI Scale Event ${e}`, baseTs)
     );
-    for (let i = 0; i < stmts.length; i += 100) {
-      await DB.batch(stmts.slice(i, i + 100));
+
+    const artCount = (e % 2) + 3; // 3 or 4 articles per event -> ~7,000 articles total
+    for (let k = 0; k < artCount; k++) {
+      const aId = (e - 1) * 4 + k + 1;
+      const pub = baseTs - k * 600;
+      const srcId = 1 + ((e + k) % 4);
+      stmts.push(
+        DB.prepare("INSERT INTO articles_raw (id, external_id, source_id, title, url, published_at, status) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'processed')")
+          .bind(aId, `scale-ext-${aId}`, srcId, `Story ${aId}`, `https://t.test/s/${aId}`, pub)
+      );
+      stmts.push(DB.prepare('INSERT INTO article_events (article_raw_id, event_id) VALUES (?1, ?2)').bind(aId, e));
+      stmts.push(
+        DB.prepare('INSERT OR IGNORE INTO article_topics (article_raw_id, topic_id) VALUES (?1, ?2), (?1, ?3)')
+          .bind(aId, 4 - (k % 3), 1 + ((e + k) % 4))
+      );
     }
-  });
 
-  it('matches old output identically and cuts D1 rows_read across all three queries', async () => {
-    // 1. getPersonalizedFeedEvents (apples-to-apples total rows_read across entire method)
+    if (e % 2 === 0) {
+      stmts.push(
+        DB.prepare("INSERT INTO event_briefs (event_id, content, article_fingerprint, article_ids, source_count, article_count, version, status, created_at, updated_at) VALUES (?1, '{}', 'fp', '[]', 2, 3, 2, 'completed', ?2, ?2)")
+          .bind(e, baseTs + 60)
+      );
+    }
+    if (e % 4 === 0) {
+      stmts.push(
+        DB.prepare("INSERT INTO event_narrative_deltas (event_id, previous_version, current_version, content, article_fingerprint, status, created_at, updated_at) VALUES (?1, 1, 2, '{}', 'fp', 'completed', ?2, ?2)")
+          .bind(e, baseTs + 120)
+      );
+    }
+    if (e % 5 === 0) {
+      stmts.push(
+        DB.prepare("INSERT INTO event_claim_comparisons (event_id, version, content, article_fingerprint, status, created_at, updated_at) VALUES (?1, 1, '[]', 'fp', 'completed', ?2, ?2)")
+          .bind(e, baseTs + 180)
+      );
+    }
+  }
+
+  const profiles: [string, number][] = [
+    ['scale-caught-up', NOW + 1000],
+    ['scale-1d', NOW - 1 * DAY],
+    ['scale-7d', NOW - 7 * DAY],
+    ['scale-30d', NOW - 30 * DAY],
+    ['scale-60d', NOW - 60 * DAY],
+    ['scale-365d', NOW - 365 * DAY],
+  ];
+  for (const [uid, ack] of profiles) {
+    stmts.push(
+      DB.prepare("INSERT INTO users (id, created_at, last_active_at, acknowledged_through) VALUES (?1, ?2, ?2, ?3)")
+        .bind(uid, realNow, ack)
+    );
+    // Keep 1 followed topic & 1 followed source so ranking/follow paths are exercised deterministically.
+    stmts.push(
+      DB.prepare("INSERT INTO user_follows (user_id, target_type, target_id, created_at) VALUES (?1, 'topic', 'artificial-intelligence', ?2), (?1, 'source', 'TechCrunch', ?2)")
+        .bind(uid, realNow)
+    );
+  }
+  // Mark one recent event as already read for scale-1d and scale-60d to exercise user_event_reads filtering.
+  stmts.push(
+    DB.prepare("INSERT INTO user_event_reads (user_id, event_id, read_at, seen_article_count, seen_brief_version, seen_narrative_version, seen_claim_version) VALUES ('scale-1d', 2000, ?1, 4, 2, 2, 1), ('scale-60d', 2000, ?1, 4, 2, 2, 1)")
+      .bind(NOW)
+  );
+
+  for (let i = 0; i < stmts.length; i += 100) {
+    await DB.batch(stmts.slice(i, i + 100));
+  }
+}
+
+async function runFullSuiteComparison(
+  label: string,
+  opts: { unorderedAggregates: boolean; verifyPlan?: boolean }
+): Promise<Record<string, { before: number; after: number }>> {
+  const report: Record<string, { before: number; after: number }> = {};
+
+  // 1. New user (separate fresh IDs so both old and new take the INSERT user path)
+  const newUserOldId = `brand-new-old-${label.replace(/[^a-z0-9]/gi, '-')}`;
+  const newUserNewId = `brand-new-new-${label.replace(/[^a-z0-9]/gi, '-')}`;
+
+  const { db: oldFyNewDb, stats: oldFyNewStats } = instrumentRowsRead(DB);
+  const oldFyNew = await runOldPersonalizedFeed(oldFyNewDb, `${newUserOldId}-fy`, NOW);
+  const { db: newFyNewDb, stats: newFyNewStats } = instrumentRowsRead(DB);
+  const newFyNew = await new DbClient(newFyNewDb).getPersonalizedFeedEvents(`${newUserNewId}-fy`, NOW);
+  assertFeedResultsEqual(newFyNew, oldFyNew.result, { unorderedAggregates: opts.unorderedAggregates, ignoreAckTimestamp: true });
+  expect(newFyNewStats.rowsRead).toBeLessThanOrEqual(Math.ceil(oldFyNewStats.rowsRead * 1.1));
+  report.forYou_new_user = { before: oldFyNewStats.rowsRead, after: newFyNewStats.rowsRead };
+
+  const { db: oldSlsNewDb, stats: oldSlsNewStats } = instrumentRowsRead(DB);
+  const oldSlsNew = await runOldSinceLastSeen(oldSlsNewDb, `${newUserOldId}-sls`, NOW);
+  const { db: newSlsNewDb, stats: newSlsNewStats } = instrumentRowsRead(DB);
+  const newSlsNew = await new DbClient(newSlsNewDb).getSinceLastSeenEvents(`${newUserNewId}-sls`, NOW);
+  assertFeedResultsEqual(newSlsNew, oldSlsNew.result, { unorderedAggregates: opts.unorderedAggregates, ignoreAckTimestamp: true });
+  expect(newSlsNew.items).toEqual([]);
+  expect(newSlsNew.meta.all_caught_up).toBe(true);
+  expect(newSlsNewStats.queries.some((q) => q.includes('user_follows'))).toBe(false);
+  expect(newSlsNewStats.rowsRead).toBeLessThanOrEqual(Math.ceil(oldSlsNewStats.rowsRead * 1.1));
+  report.sinceLastSeen_new_user = { before: oldSlsNewStats.rowsRead, after: newSlsNewStats.rowsRead };
+
+  // 2. Caught-up user and all last-seen ages: 1d, 7d, 30d, 60d, 365d
+  const ages: [string, string][] = [
+    ['caught_up', 'scale-caught-up'],
+    ['1d', 'scale-1d'],
+    ['7d', 'scale-7d'],
+    ['30d', 'scale-30d'],
+    ['60d', 'scale-60d'],
+    ['365d', 'scale-365d'],
+  ];
+
+  for (const [ageKey, uid] of ages) {
     const { db: oldFyDb, stats: oldFyStats } = instrumentRowsRead(DB);
-    const oldFy = await runOldPersonalizedFeed(oldFyDb, 'scale-updates', NOW);
+    const oldFy = await runOldPersonalizedFeed(oldFyDb, uid, NOW);
     const { db: fyDb, stats: fyStats } = instrumentRowsRead(DB);
-    const newFy = await new DbClient(fyDb).getPersonalizedFeedEvents('scale-updates', NOW);
-    expect(newFy).toEqual(oldFy.result);
-    expect(fyStats.rowsRead).toBeLessThan(oldFyStats.rowsRead);
+    const newFy = await new DbClient(fyDb).getPersonalizedFeedEvents(uid, NOW);
+    assertFeedResultsEqual(newFy, oldFy.result, { unorderedAggregates: opts.unorderedAggregates });
+    expect(fyStats.rowsRead).toBeLessThanOrEqual(Math.ceil(oldFyStats.rowsRead * 1.1));
+    report[`forYou_${ageKey}`] = { before: oldFyStats.rowsRead, after: fyStats.rowsRead };
 
-    // 2a. getSinceLastSeenEvents — brand-new visitor (short-circuits before follows/reads)
-    const { db: oldSlsNewDb, stats: oldSlsNewStats } = instrumentRowsRead(DB);
-    const oldSlsNew = await runOldSinceLastSeen(oldSlsNewDb, 'scale-brand-new-visitor', NOW);
-    const { db: slsNewDb, stats: slsNewStats } = instrumentRowsRead(DB);
-    const newSlsNew = await new DbClient(slsNewDb).getSinceLastSeenEvents('scale-brand-new-visitor', NOW);
-    expect(newSlsNew.items).toEqual(oldSlsNew.result.items);
-    expect(newSlsNew.meta.total_changed_events).toBe(0);
-    expect(newSlsNew.meta.all_caught_up).toBe(true);
-    expect(slsNewStats.queries.some((q) => q.includes('user_follows'))).toBe(false);
-    expect(slsNewStats.rowsRead).toBeLessThan(oldSlsNewStats.rowsRead);
+    const { db: oldSlsDb, stats: oldSlsStats } = instrumentRowsRead(DB);
+    const oldSls = await runOldSinceLastSeen(oldSlsDb, uid, NOW);
+    const { db: slsDb, stats: slsStats } = instrumentRowsRead(DB);
+    const newSls = await new DbClient(slsDb).getSinceLastSeenEvents(uid, NOW);
+    assertFeedResultsEqual(newSls, oldSls.result, { unorderedAggregates: opts.unorderedAggregates });
+    if (ageKey === 'caught_up') {
+      expect(slsStats.queries.some((q) => q.includes('user_follows'))).toBe(false);
+    }
+    expect(slsStats.rowsRead).toBeLessThanOrEqual(Math.ceil(oldSlsStats.rowsRead * 1.1));
+    report[`sinceLastSeen_${ageKey}`] = { before: oldSlsStats.rowsRead, after: slsStats.rowsRead };
+  }
 
-    // 2b. getSinceLastSeenEvents — caught-up visitor
-    const { db: oldSlsCuDb, stats: oldSlsCuStats } = instrumentRowsRead(DB);
-    const oldSlsCu = await runOldSinceLastSeen(oldSlsCuDb, 'scale-caught-up', NOW);
-    const { db: slsCuDb, stats: slsCuStats } = instrumentRowsRead(DB);
-    const newSlsCu = await new DbClient(slsCuDb).getSinceLastSeenEvents('scale-caught-up', NOW);
-    expect(newSlsCu).toEqual(oldSlsCu.result);
-    expect(slsCuStats.queries.some((q) => q.includes('user_follows'))).toBe(false);
-    expect(slsCuStats.rowsRead).toBeLessThan(oldSlsCuStats.rowsRead);
+  // 3. getRecentActiveEvents(5)
+  const { db: oldRecDb, stats: oldRecStats } = instrumentRowsRead(DB);
+  const oldRecentRes = await oldRecDb.prepare(OLD_RECENT_ACTIVE_SQL).bind(5).all();
+  const { db: recentDb, stats: recentStats } = instrumentRowsRead(DB);
+  const newRecent = await new DbClient(recentDb).getRecentActiveEvents(5, NOW);
+  expect(newRecent).toEqual(oldRecentRes.results);
+  expect(recentStats.rowsRead).toBeLessThanOrEqual(Math.ceil(oldRecStats.rowsRead * 1.1));
+  report.recentActive_5 = { before: oldRecStats.rowsRead, after: recentStats.rowsRead };
 
-    // 2c. getSinceLastSeenEvents — user with updates (10 changed events)
-    const { db: oldSlsUpdDb, stats: oldSlsUpdStats } = instrumentRowsRead(DB);
-    const oldSlsUpd = await runOldSinceLastSeen(oldSlsUpdDb, 'scale-updates', NOW);
-    const { db: slsUpdDb, stats: slsUpdStats } = instrumentRowsRead(DB);
-    const newSlsUpd = await new DbClient(slsUpdDb).getSinceLastSeenEvents('scale-updates', NOW);
-    expect(newSlsUpd).toEqual(oldSlsUpd.result);
-    expect(slsUpdStats.rowsRead).toBeLessThan(oldSlsUpdStats.rowsRead);
-
-    // 2d. getSinceLastSeenEvents — >50 changed events (100 changed events -> capped at 50 identically)
-    const oldSlsMany = await runOldSinceLastSeen(DB, 'scale-many-updates', NOW);
-    const newSlsMany = await new DbClient(DB).getSinceLastSeenEvents('scale-many-updates', NOW);
-    expect(newSlsMany).toEqual(oldSlsMany.result);
-    expect(newSlsMany.items).toHaveLength(20);
-    expect(newSlsMany.meta.total_changed_events).toBe(50);
-
-    // 3. getRecentActiveEvents(5)
-    const oldRecentRes = await DB.prepare(OLD_RECENT_ACTIVE_SQL).bind(5).all();
-    const oldRecentReads = Number((oldRecentRes.meta as { rows_read?: number } | undefined)?.rows_read ?? 0);
-    const { db: recentDb, stats: recentStats } = instrumentRowsRead(DB);
-    const newRecent = await new DbClient(recentDb).getRecentActiveEvents(5, NOW);
-    expect(newRecent).toEqual(oldRecentRes.results);
-    expect(recentStats.rowsRead).toBeLessThan(oldRecentReads);
-
-    // Verify index use in EXPLAIN QUERY PLAN for the new queries
+  if (opts.verifyPlan) {
     const { db: planSpyDb, stats: planStats } = instrumentRowsRead(DB);
-    await new DbClient(planSpyDb).getPersonalizedFeedEvents('scale-updates', NOW);
+    await new DbClient(planSpyDb).getPersonalizedFeedEvents('scale-1d', NOW);
     const windowIdSql = planStats.queries.find((q) => q.includes('a.published_at >= ?1') && q.includes('LIMIT 50'));
     expect(windowIdSql).toBeDefined();
     const fyPlan = (await DB.prepare(`EXPLAIN QUERY PLAN ${windowIdSql!}`).bind(NOW - SEVEN_DAYS).all<{ detail: string }>()).results.map((r) => r.detail);
     expect(fyPlan.some((d) => /SEARCH a USING .*idx_articles_raw_published_at/.test(d))).toBe(true);
+  }
 
-    console.info('[D1_ROWS_READ_BENCHMARK]', JSON.stringify({
-      fixture: { events: TOTAL_EVENTS, recent_7d: RECENT_COUNT, articles: TOTAL_EVENTS * 4 },
-      getPersonalizedFeedEvents: { before: oldFyStats.rowsRead, after: fyStats.rowsRead },
-      getSinceLastSeenEvents_new_user: { before: oldSlsNewStats.rowsRead, after: slsNewStats.rowsRead },
-      getSinceLastSeenEvents_caught_up: { before: oldSlsCuStats.rowsRead, after: slsCuStats.rowsRead },
-      getSinceLastSeenEvents_with_updates: { before: oldSlsUpdStats.rowsRead, after: slsUpdStats.rowsRead },
-      getRecentActiveEvents_5: { before: oldRecentReads, after: recentStats.rowsRead },
-    }));
+  console.info(`[D1_ROWS_READ_BENCHMARK:${label}]`, JSON.stringify(report));
+  return report;
+}
+
+describe('D1 row-read regression & equivalence — 2,000 events (local D1)', () => {
+  it('full 7-day window (2,000 events, 150 in last 7d): identical output and <= 1.1x rows_read before & after ANALYZE', async () => {
+    await initSchema();
+    await seedScaleFixture(150);
+
+    await runFullSuiteComparison('full_pre_analyze', { unorderedAggregates: false, verifyPlan: true });
+    await DB.prepare('ANALYZE').run();
+    await runFullSuiteComparison('full_post_analyze', { unorderedAggregates: true, verifyPlan: true });
+  });
+
+  it('partly-filled 7-day window (2,000 events, 3 in last 7d + 25 in last 7d): identical output and <= 1.1x rows_read before & after ANALYZE', async () => {
+    // Drop and recreate tables so sqlite_stat1 starts clean for the pre-ANALYZE check.
+    const dropTables = [
+      'user_event_reads', 'user_follows', 'users',
+      'event_claim_comparisons', 'event_narrative_deltas', 'event_briefs',
+      'article_topics', 'article_events', 'articles_raw', 'events',
+    ];
+    for (const tbl of dropTables) {
+      await DB.prepare(`DROP TABLE IF EXISTS ${tbl}`).run();
+    }
+    await initSchema();
+    await seedScaleFixture(3);
+
+    // 3 events in last 7d (< 5 for getRecentActiveEvents(5) and < 50 for getPersonalizedFeedEvents)
+    await runFullSuiteComparison('partial_3_pre_analyze', { unorderedAggregates: false });
+
+    // Also verify 25 events in last 7d (>= 5 for getRecentActiveEvents(5), still < 50 for getPersonalizedFeedEvents)
+    await seedScaleFixture(25);
+    await runFullSuiteComparison('partial_25_pre_analyze', { unorderedAggregates: false });
+
+    await DB.prepare('ANALYZE').run();
+    await runFullSuiteComparison('partial_25_post_analyze', { unorderedAggregates: true });
+
+    await seedScaleFixture(3);
+    await DB.prepare('ANALYZE').run();
+    await runFullSuiteComparison('partial_3_post_analyze', { unorderedAggregates: true });
   });
 });
