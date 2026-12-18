@@ -2644,4 +2644,75 @@ the frontend back to `79fcdcf7…` would also undo PR #112.
   `/foryou`, and `/events/<hash>` were checked by HTTP 200 GET); live external LinkedIn/Twitter
   preview fetcher.
 
+### Release 27 (frontend only) — 2026-12-18 (`d2ac6cc4adbd043f8d590e6e4d3994105d79cf18`)
+
+Released PR #113 (`fix(foryou): prevent catch-up auto-switch from emptying feed on Hide and match mobile skeleton (52)`,
+head `c154462a63845ff5f9f6f01615921f112d034dab`, merged `2026-12-17T15:02:00Z` as
+`8d4542a4ce3fcdcbeda27a3594db93a824ef20c2`) from `origin/main` commit
+`d2ac6cc4adbd043f8d590e6e4d3994105d79cf18`. **Frontend only**: `git diff --stat 9a07c38 d2ac6cc -- frontend/`
+touched only `frontend/src/app/foryou/page.tsx` and `frontend/tests/foryou-page.test.tsx`.
+No backend deploy, no migration, no `d1/` change, no `wrangler.toml` change, and no lockfile change.
+Frontend CI (`50256429090`) and Workers CI (`50256429095`) passed on `d2ac6cc4adbd043f8d590e6e4d3994105d79cf18`.
+Deployed manually with Wrangler `3.114.17` from clean, locked worktree
+`/mnt/devdata/ai-news-intelligence-release-27` pinned to `d2ac6cc`. Local validation in `frontend/`:
+`npm ci`, `npm run lint` (0 errors, 1 pre-existing `<img>` warning in `SourceChip.tsx`),
+`npm run typecheck`, `npm test` (`15` files / `218` tests), `npm run test:ui` (`20` files / `205`
+tests), `npm run build` (`[build-guard]` `199` build output files, `14` self-hosted font face
+references, `0` leaks), and `wrangler deploy --dry-run` (`152` modules, `896.21 KiB`; Total Upload
+`1201.98 KiB` / `322.38 KiB` gzip) all passed. Times are UTC.
+
+- **Pre-release state and recovery baseline** (read-only):
+  - Targets checked: `frontend/wrangler.toml` (`frontend`, `BACKEND_API` → `ai-news-intelligence`,
+    no `[env.*]`), `workers/wrangler.toml` (`ai-news-intelligence`, D1 `ai-news-db` /
+    `f174571c-041a-47aa-b59b-78e67b8fe176`, KV `CACHE` / `aa49bafbadca4a8196c164d92fb883e1`, no
+    `[env.*]`). Account `71673e7d06ebcaee3dc383f63545b254`. Secrets by name: `GEMINI_API_KEY` and
+    `HMAC_SECRET` (backend), `HMAC_SECRET` (frontend).
+  - Before deploy, backend served `eb1237a7-6320-4364-9e63-4bdf4fc55c26`
+    (`2026-12-18T08:41:32.187Z`, 100%, untouched) and frontend served
+    `cb45c1ef-9fb6-45d9-bab7-6f4bd2d6398a` (`2026-12-16T19:20:48.883Z`, 100%) — rollback target.
+  - Pre-deploy backend check (`12:39:20Z`): `GET /api/v1/health` HTTP `200` `healthy`,
+    `deployment.version_id: "eb1237a7-6320-4364-9e63-4bdf4fc55c26"`.
+  - D1 Time Travel bookmark captured at `2026-12-18T12:44:04Z` before deploy:
+    `00000d01-0000005a-00005145-fa649f9ac1d4772245d0f1c6ba699cc8` (not restored).
+- **Deployment**:
+  - Frontend deploy (`wrangler deploy`, no `--env`): `2026-12-18T12:44:41Z` to `12:44:57Z`
+    (version created `12:44:52.514Z`, 100% active `12:44:53.768Z`, inside the minute `40`–`48`
+    UTC window) → `440bb54d-b93c-41c8-80b7-f2b390d3f168` (`100%`).
+  - Backend: not deployed (remained on `eb1237a7-6320-4364-9e63-4bdf4fc55c26`). No migration.
+- **Verification** (`12:45`–`13:10Z`; GET-only, `32` browser page loads across Playwright checks +
+  `3` direct GETs, `0` POSTs, `0` non-GETs, `0` 500s, never clicked into stories):
+  - `wrangler deployments list`: frontend `440bb54d-b93c-41c8-80b7-f2b390d3f168` (`100%`) and
+    backend `eb1237a7-6320-4364-9e63-4bdf4fc55c26` (`100%`, unchanged).
+  - `GET https://ai-news-intelligence.ai-news-intelligence.workers.dev/api/v1/health`: HTTP `200`
+    `healthy`, `degraded_reasons: []`, `deployment.version_id: "eb1237a7-6320-4364-9e63-4bdf4fc55c26"`
+    (verified post-deploy at `12:45:26Z` and post-`13:00` cron at `13:09:54Z` with
+    `pipeline.last_success_at: 1797598971`).
+  - `GET https://frontend.ai-news-intelligence.workers.dev/og.png`: HTTP `200`,
+    `Content-Type: image/png`, `35,556` bytes.
+  - `GET https://frontend.ai-news-intelligence.workers.dev/api/events`: HTTP `200`, `50` items (`47`
+    with `image_url`).
+  - `/mnt/devdata/ai-news-release-25-work/foryou-cards-check.mjs` (`light` × `390`/`1280` ×
+    `natural`/`stubbed`, `12:45`–`12:47Z`): `4/4` pass (`cls-cold=0`, cold load `20/20`, Hide → `19`,
+    Reset → `20`; `stubbed` pass `"View 5 Updates"` → `5` catch-up cards → `"Full Feed"` → `20`;
+    `0` API GETs after clicks, `0` blocked non-GETs).
+  - `/mnt/devdata/ai-news-release-23-work/foryou-check.mjs` (`light`/`dark` × `390`/`1280`,
+    `12:47`–`12:50Z`): `4/4` pass on run 1 (`cls-first=0`, `cls-reload-no-profile=0`,
+    `cls-reload-with-profile=0`, `cls-reload-after-reset=0` across all 4; `hide=20->19`;
+    `minBtn=53x44`; `0` API/non-GET/other requests after clicks; `0` blocked non-GETs — the prior
+    `390` reload `0.257` CLS and `hide=20->0/1` failure did not reproduce).
+  - `/mnt/devdata/ai-news-release-23-work/browser-check.mjs`
+    (`EVENT_HASH=28ab697edeaf4c33baa665fb5fa8884928b46475744916973b7cffd17e3b5b6a`,
+    `EVENT_TITLE="Google FTC Settlement"`, `HOLD_MS=6000`, `SETTLE_MS=9000`, `13:01`–`13:08Z`):
+    `12/12` pass (`light`/`dark` × `390`/`1280` × `/`, `/events`, `/events/28ab697e…`; `/`
+    `cls=0/0` `25` images; `/events` `cls<=0.094/0.094` `47` images; `/events/<hash>`
+    `cls<=0.01/0.01` `4/4` progressive heroes sampled before load, `altIsTitle=true`,
+    `Image: The Next Web`, `Original: thenextweb.com ↗`; `0` overflow, `0` console/page/HTTP
+    errors, `0` blocked non-GETs).
+- **Not verified**: live non-empty `/api/feed/since-last-seen` from production data (natural pass
+  had no updates; updates-exist catch-up UI exercised via local browser-context stub in
+  `foryou-cards-check.mjs` and PR #113 tests); write routes and clicking into stories (all checks
+  were read-only GETs).
+- **Rollback** (not performed): `npx wrangler rollback cb45c1ef-9fb6-45d9-bab7-6f4bd2d6398a --name frontend -m "<reason>"`.
+  Backend untouched (`eb1237a7-6320-4364-9e63-4bdf4fc55c26`); no migration applied.
+
 Record each future release here in the same form.
