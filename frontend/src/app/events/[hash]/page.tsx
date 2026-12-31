@@ -12,6 +12,7 @@ import { Kicker, EditorialHeading, SectionLabel, Metadata } from '../../../compo
 import { SourceChip } from '../../../components/Editorial/SourceChip';
 import { CommunityDiscussion } from '../../../components/CommunityDiscussion';
 import { StoryReactions } from '../../../components/StoryReactions';
+import { ExplainEvent } from '../../../components/ExplainEvent';
 import { EventBriefCard } from '../../../components/EventBriefCard';
 import { ShareButton } from '../../../components/ShareButton';
 import { CopyLinkButton } from '../../../components/CopyLinkButton';
@@ -166,6 +167,8 @@ export default async function EventPage({ params }: { params: Promise<{ hash: st
             </div>
           )
         )}
+
+        {brief && <ExplainEvent eventHash={event.hash} />}
 
         <StoryMediaPlate variant="hero" priority image={heroImage} category={event.category} alt={event.title} />
 
