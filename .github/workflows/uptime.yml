@@ -1,0 +1,35 @@
+name: Uptime check
+
+# Checks the live site twice an hour. A failed run is GitHub's alert (see Actions).
+on:
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch: {}
+  # Run once on a pull request that edits this file, so a change is proven before it merges.
+  pull_request:
+    paths: ['.github/workflows/uptime.yml']
+
+permissions: {}
+
+concurrency:
+  group: uptime-${{ github.ref }}
+
+jobs:
+  check:
+    name: Live site is up
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Frontend page responds
+        run: >-
+          curl --fail --silent --show-error --output /dev/null
+          --max-time 30 --retry 2 --retry-delay 30 --retry-all-errors
+          https://frontend.ai-news-intelligence.workers.dev/
+
+      # HTTP 503 "degraded" means no pipeline run in 3 hours, every source down, or D1 unreadable.
+      - name: Backend and hourly pipeline are healthy
+        if: ${{ !cancelled() }}
+        run: >-
+          curl --fail-with-body --silent --show-error
+          --max-time 30 --retry 2 --retry-delay 30 --retry-all-errors
+          https://ai-news-intelligence.ai-news-intelligence.workers.dev/api/v1/health
