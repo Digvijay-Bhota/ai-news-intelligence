@@ -2,6 +2,10 @@
 
 User-visible highlights, newest first. Deployment details for every release are in [docs/release-runbook.md](docs/release-runbook.md).
 
+## 2026-12-31: Explain this simply (release 28)
+- Event pages have an "Explain this simply" button that gives a plain-language AI explanation and key terms.
+- An automatic check of the live site twice an hour.
+
 ## 2026-12-18: Cheaper, steadier feeds (releases 26–27)
 - Cut database rows read by the For You candidate queries by about 95%.
 - Fixed hiding a story sometimes emptying the For You feed.
