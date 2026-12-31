@@ -23,7 +23,8 @@ export type GeminiTask =
   | 'community_signal'
   | 'event_brief'
   | 'narrative_delta'
-  | 'claim_comparison';
+  | 'claim_comparison'
+  | 'event_explain';
 
 const LITE_CHAIN: AllowedModel[] = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
 
@@ -42,6 +43,7 @@ export const DEFAULT_ROUTES: Record<GeminiTask, readonly AllowedModel[]> = {
   event_brief: LITE_CHAIN,
   narrative_delta: LITE_CHAIN,
   claim_comparison: LITE_CHAIN,
+  event_explain: LITE_CHAIN,
 };
 
 export const MAX_ATTEMPTS_PER_MODEL = 2;

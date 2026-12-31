@@ -87,6 +87,19 @@ export async function checkClientRateLimit(
 }
 
 /**
+ * One counter shared by all visitors, for capping a scarce resource (for example AI calls per
+ * day). Windows longer than 24h would need pruneRateLimitLogs to keep rows longer.
+ */
+export async function checkGlobalRateLimit(
+  endpoint: string,
+  windowSeconds: number,
+  maxRequests: number,
+  env: Env
+): Promise<{ allowed: boolean; remaining: number; resetAt: number; limit: number }> {
+  return checkRateLimit('global', endpoint, windowSeconds, maxRequests, env);
+}
+
+/**
  * Check internal (token-based) rate limit.
  */
 export async function checkInternalRateLimit(

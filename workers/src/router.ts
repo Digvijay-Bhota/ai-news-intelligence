@@ -51,6 +51,7 @@ import { computeArticleFingerprint, generateAndSaveEventBrief, parseStoredEventB
 import { generateAndSaveNarrativeDelta } from './tasks/narrative-delta-generator';
 import { generateAndSaveClaimComparisons } from './tasks/claim-comparison-generator';
 import { capSeverity } from './utils/severity';
+import { explainEvent } from './tasks/explain-generator';
 import { categoryForTopics, eventCategory } from './utils/categories';
 import { evaluateHealth, deploymentInfo, type HealthSnapshot } from './utils/health';
 
@@ -1302,6 +1303,16 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
     if (eventMatch && request.method === 'GET') {
       const rateInfo = applyPublicReadRateLimit(request, '/api/v1/events/:hash', env);
       response = await handleGetEvent(request, env, eventMatch[1]);
+      return applyCors(request, response, env, rateLimitHeaders(rateInfo));
+    }
+
+    const explainMatch = path.match(/^\/api\/v1\/events\/([a-zA-Z0-9_-]+)\/explain$/);
+    if (explainMatch && request.method === 'POST') {
+      await authenticate(request, env, false);
+      // In-memory limiter for cached answers; explainEvent applies D1 limits before any Gemini call.
+      const rateInfo = applyPublicReadRateLimit(request, '/api/v1/events/:hash/explain', env);
+      const explanation = await explainEvent(request, env, explainMatch[1]);
+      response = success(explanation, 200, { 'Cache-Control': 'no-store' });
       return applyCors(request, response, env, rateLimitHeaders(rateInfo));
     }
 
