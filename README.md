@@ -3,7 +3,29 @@
 An event-centric AI news intelligence product built on Cloudflare's free tier. Every hour it ingests RSS feeds, removes duplicates, enriches articles with Google Gemini, clusters coverage into ongoing events, and synthesizes grounded event briefs—showing what happened, what changed since the previous brief, and where sources agree or disagree.
 
 **Live site:** https://frontend.ai-news-intelligence.workers.dev/  
-**3-minute walkthrough:** [docs/demo-guide.md](docs/demo-guide.md) · **Full architecture:** [docs/architecture.md](docs/architecture.md) · **Release log (20 releases):** [docs/release-runbook.md](docs/release-runbook.md)
+**3-minute walkthrough:** [docs/demo-guide.md](docs/demo-guide.md) · **Full architecture:** [docs/architecture.md](docs/architecture.md) · **Release log:** [docs/release-runbook.md](docs/release-runbook.md)
+
+---
+
+## What I built and why
+
+One tech story often shows up on several news sites, each with part of the picture. I built AI News Intelligence to group that coverage into a single **event**, summarise it with Google Gemini, and show what changed and where sources disagree, with links back to the originals. I also built it to practise real system design under tight limits: everything runs on free tiers.
+
+**In numbers:** 6 RSS feeds, checked every hour. **367 articles** published in the 7 days to 31 December 2026 were ingested, about 52 a day.
+
+```mermaid
+flowchart LR
+  RSS["6 RSS feeds"] -->|hourly cron| ING["Backend Worker: fetch, dedupe, cluster"]
+  ING <--> AI["Google Gemini: enrich, match, brief"]
+  ING --> DB[("D1 database")]
+  ING -->|precomputed lists| KV[("KV cache")]
+  API["Backend Worker: signed API"] --> DB
+  API --> KV
+  USER["Browser"] --> FE["Frontend Worker: Next.js on vinext"]
+  FE -->|service binding, HMAC signed| API
+```
+
+The two "Backend Worker" boxes are one deployed Worker, doing its scheduled job and its request job. Details: [docs/architecture.md](docs/architecture.md).
 
 ---
 
@@ -96,6 +118,6 @@ npm run build           # vinext build + asset guard
 workers/            Backend Worker (wrangler.toml, src/, tests/)
 frontend/           Frontend Worker (wrangler.toml, src/, tests/, scripts/)
 d1/                 D1 schema.sql and manual numbered migrations/
-docs/               Architecture, demo guide, release runbook (20 releases), screenshots/
+docs/               Architecture, demo guide, release runbook, screenshots/
 .github/workflows/  Workers CI and Frontend CI
 ```
