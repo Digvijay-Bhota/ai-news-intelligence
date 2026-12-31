@@ -2794,3 +2794,15 @@ references, `0` leaks), and `wrangler deploy --dry-run` (`152` modules, `896.21 
   Backend untouched (`eb1237a7-6320-4364-9e63-4bdf4fc55c26`); no migration applied.
 
 Record each future release here in the same form.
+
+### Release 28 (backend and frontend), 2026-12-31 (`95b7b79`)
+
+Released PRs #117 (README), #118 (`POST /api/v1/events/:hash/explain` and the "Explain this simply"
+button) and #119 (uptime workflow and changelog). No migration and no secret change; no rollback.
+
+- Backend `cc4f02c0` (previous `eb1237a7`), then frontend `7599258f` (previous `440bb54d`).
+- CI passed on `95b7b79`. The button was tried once on a live event page: HTTP 200, explanation and
+  two terms shown.
+- Health after the 08:00 UTC cron run: `200 healthy` on backend `cc4f02c0`; 6 sources active,
+  5 healthy, 1 with an open circuit breaker.
+
