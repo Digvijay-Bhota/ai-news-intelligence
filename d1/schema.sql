@@ -39,6 +39,13 @@ CREATE TABLE IF NOT EXISTS articles_raw (
 );
 
 -- ─── Article Content (processed / enriched) ────────────────
+-- Articles with an embedding in the Vectorize index (migration 0022).
+CREATE TABLE IF NOT EXISTS article_embeddings (
+  article_raw_id INTEGER PRIMARY KEY REFERENCES articles_raw(id) ON DELETE CASCADE,
+  published_at INTEGER NOT NULL,
+  embedded_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS article_content (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   article_raw_id INTEGER NOT NULL UNIQUE REFERENCES articles_raw(id) ON DELETE CASCADE,
@@ -349,6 +356,7 @@ CREATE INDEX IF NOT EXISTS idx_articles_raw_external_id ON articles_raw(external
 CREATE INDEX IF NOT EXISTS idx_articles_raw_source ON articles_raw(source_id);
 CREATE INDEX IF NOT EXISTS idx_articles_raw_status ON articles_raw(status);
 CREATE INDEX IF NOT EXISTS idx_articles_raw_published_at ON articles_raw(published_at);
+CREATE INDEX IF NOT EXISTS idx_article_embeddings_published_at ON article_embeddings(published_at);
 CREATE INDEX IF NOT EXISTS idx_events_hash ON events(event_hash);
 CREATE INDEX IF NOT EXISTS idx_events_status ON events(status);
 CREATE INDEX IF NOT EXISTS idx_article_events_event_id ON article_events(event_id);

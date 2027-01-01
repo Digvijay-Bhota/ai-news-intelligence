@@ -22,6 +22,13 @@ export default defineConfig({
           compatibilityFlags: ['nodejs_compat'],
           d1Databases: ['DB'],
           kvNamespaces: ['CACHE'],
+          // Workers AI and Vectorize cannot run locally: stand-ins let the runtime
+          // start with those bindings in wrangler.toml. Tests pass their own fakes.
+          workers: ['__WRANGLER_EXTERNAL_AI_WORKER', '__WRANGLER_EXTERNAL_VECTORIZE_WORKERARTICLE_INDEX'].map((name) => ({
+            name,
+            modules: true,
+            script: 'export default function () { return {}; }',
+          })),
         },
       },
     },
