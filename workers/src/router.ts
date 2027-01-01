@@ -54,6 +54,7 @@ import { capSeverity } from './utils/severity';
 import { explainEvent } from './tasks/explain-generator';
 import { categoryForTopics, eventCategory } from './utils/categories';
 import { evaluateHealth, deploymentInfo, type HealthSnapshot } from './utils/health';
+import { findRelatedEvents } from './utils/related-events';
 
 // ─── Cache TTLs ───────────────────────────────────────────
 
@@ -1303,6 +1304,15 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
     if (eventMatch && request.method === 'GET') {
       const rateInfo = applyPublicReadRateLimit(request, '/api/v1/events/:hash', env);
       response = await handleGetEvent(request, env, eventMatch[1]);
+      return applyCors(request, response, env, rateLimitHeaders(rateInfo));
+    }
+
+    const relatedMatch = path.match(/^\/api\/v1\/events\/([a-zA-Z0-9_-]+)\/related$/);
+    if (relatedMatch && request.method === 'GET') {
+      const rateInfo = applyPublicReadRateLimit(request, '/api/v1/events/:hash/related', env);
+      const related = await findRelatedEvents(env, relatedMatch[1]);
+      if (!related) throw new NotFoundError('Event not found');
+      response = success({ related }, 200, { 'Cache-Control': 'public, max-age=600' });
       return applyCors(request, response, env, rateLimitHeaders(rateInfo));
     }
 
