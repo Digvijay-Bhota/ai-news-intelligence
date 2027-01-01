@@ -16,6 +16,7 @@ import schemaSql from '../../d1/schema.sql?raw';
 import backfillSql from '../../d1/migrations/0012_seed_source_feed_urls.sql?raw';
 import additionalSourcesSql from '../../d1/migrations/0017_seed_additional_sources.sql?raw';
 import retireTechCrunchSql from '../../d1/migrations/0020_retire_techcrunch_source.sql?raw';
+import helpNetSecuritySql from '../../d1/migrations/0021_seed_help_net_security.sql?raw';
 import { fetchAndIngest } from '../src/tasks/fetcher';
 import { createMockEnv } from './setup';
 import type { Source } from '../src/types';
@@ -30,6 +31,8 @@ const EXPECTED_FEEDS: Record<string, string | null> = {
   'The Next Web': 'https://thenextweb.com/feed',
   'SiliconANGLE': 'https://siliconangle.com/feed/',
   'The Decoder': 'https://the-decoder.com/feed/',
+  // Migration 0021
+  'Help Net Security': 'https://www.helpnetsecurity.com/feed/',
 };
 
 function splitSql(sql: string): string[] {
@@ -84,7 +87,7 @@ describe('Starter source initialization (local D1)', () => {
     await run(backfillSql);
     const second = await sources();
 
-    expect(second).toHaveLength(6);
+    expect(second).toHaveLength(Object.keys(EXPECTED_FEEDS).length);
     expect(withoutTimestamps(second)).toEqual(withoutTimestamps(first));
   });
 
@@ -127,6 +130,7 @@ describe('Starter source initialization (local D1)', () => {
     // The production state before 0017: only the three starter sources exist.
     const added = ['The Next Web', 'SiliconANGLE', 'The Decoder'];
     await DB.prepare(`DELETE FROM sources WHERE name IN (?1, ?2, ?3)`).bind(...added).run();
+    await DB.prepare(`DELETE FROM sources WHERE name = 'Help Net Security'`).run();
     const before = await sources();
     expect(before.map((r) => r.name).sort()).toEqual(['Ars Technica', 'TechCrunch', 'The Verge']);
 
@@ -161,6 +165,22 @@ describe('Starter source initialization (local D1)', () => {
     for (const row of after) expect(row.active).toBe(row.name === 'TechCrunch' ? 0 : 1);
 
     await run(retireTechCrunchSql);
+    expect(await sources()).toEqual(after);
+  });
+
+  it('migration 0021 adds only Help Net Security, active, and is safe to re-run', async () => {
+    await run(schemaSql);
+    await DB.prepare("DELETE FROM sources WHERE name = 'Help Net Security'").run();
+    const before = await sources();
+
+    await run(helpNetSecuritySql);
+    const after = await sources();
+    expect(withoutTimestamps(after.slice(0, before.length))).toEqual(withoutTimestamps(before));
+    expect(after.slice(before.length)).toMatchObject([
+      { name: 'Help Net Security', feed_url: EXPECTED_FEEDS['Help Net Security'], active: 1 },
+    ]);
+
+    await run(helpNetSecuritySql);
     expect(await sources()).toEqual(after);
   });
 

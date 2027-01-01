@@ -378,7 +378,9 @@ INSERT OR IGNORE INTO sources (name, feed_url, base_url, source_type, active) VA
   -- Added by migration 0017.
   ('The Next Web', 'https://thenextweb.com/feed', 'https://thenextweb.com', 'rss', 1),
   ('SiliconANGLE', 'https://siliconangle.com/feed/', 'https://siliconangle.com', 'rss', 1),
-  ('The Decoder', 'https://the-decoder.com/feed/', 'https://the-decoder.com', 'rss', 1);
+  ('The Decoder', 'https://the-decoder.com/feed/', 'https://the-decoder.com', 'rss', 1),
+  -- Added by migration 0021.
+  ('Help Net Security', 'https://www.helpnetsecurity.com/feed/', 'https://www.helpnetsecurity.com', 'rss', 1);
 
 INSERT OR IGNORE INTO topics (name, slug, description) VALUES
   ('Artificial Intelligence', 'artificial-intelligence', 'AI and machine learning news'),
