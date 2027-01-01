@@ -15,6 +15,7 @@ import { env as workerEnv } from 'cloudflare:test-internal';
 import schemaSql from '../../d1/schema.sql?raw';
 import backfillSql from '../../d1/migrations/0012_seed_source_feed_urls.sql?raw';
 import additionalSourcesSql from '../../d1/migrations/0017_seed_additional_sources.sql?raw';
+import retireTechCrunchSql from '../../d1/migrations/0020_retire_techcrunch_source.sql?raw';
 import { fetchAndIngest } from '../src/tasks/fetcher';
 import { createMockEnv } from './setup';
 import type { Source } from '../src/types';
@@ -68,7 +69,8 @@ describe('Starter source initialization (local D1)', () => {
     for (const row of rows) {
       expect(row.feed_url).toBe(EXPECTED_FEEDS[row.name]);
       if (row.feed_url) expect(new URL(row.feed_url).protocol).toBe('https:');
-      expect(row).toMatchObject({ source_type: 'rss', active: 1, reliability_score: 0.5, fetch_interval_minutes: 60 });
+      expect(row).toMatchObject({ source_type: 'rss', reliability_score: 0.5, fetch_interval_minutes: 60 });
+      expect(row.active).toBe(row.name === 'TechCrunch' ? 0 : 1);
     }
   });
 
@@ -146,6 +148,20 @@ describe('Starter source initialization (local D1)', () => {
     await run(additionalSourcesSql);
     await run(additionalSourcesSql);
     expect(withoutTimestamps(await sources())).toEqual(withoutTimestamps(switchedOff));
+  });
+
+  it('migration 0020 deactivates only TechCrunch, keeps its row, and is safe to re-run', async () => {
+    await run(schemaSql);
+    await DB.prepare("UPDATE sources SET active = 1 WHERE name = 'TechCrunch'").run();
+    const before = await sources();
+
+    await run(retireTechCrunchSql);
+    const after = await sources();
+    expect(after.map((r) => r.name)).toEqual(before.map((r) => r.name));
+    for (const row of after) expect(row.active).toBe(row.name === 'TechCrunch' ? 0 : 1);
+
+    await run(retireTechCrunchSql);
+    expect(await sources()).toEqual(after);
   });
 
   it('seeded sources are ingestible: fetcher uses the seeded URL and skips the unset one', async () => {

@@ -12,11 +12,11 @@ An event-centric AI news intelligence product built on Cloudflare's free tier. E
 
 One tech story often shows up on several news sites, each with part of the picture. I built AI News Intelligence to group that coverage into a single **event**, summarise it with Google Gemini, and show what changed and where sources disagree, with links back to the originals. I also built it to practise real system design under tight limits: everything runs on free tiers.
 
-**In numbers:** 6 RSS feeds, checked every hour. **367 articles** published in the 7 days to 31 December 2026 were ingested, about 52 a day.
+**In numbers:** 5 RSS feeds, checked every hour. **367 articles** published in the 7 days to 31 December 2026 were ingested, about 52 a day.
 
 ```mermaid
 flowchart LR
-  RSS["6 RSS feeds"] -->|hourly cron| ING["Backend Worker: fetch, dedupe, cluster"]
+  RSS["5 RSS feeds"] -->|hourly cron| ING["Backend Worker: fetch, dedupe, cluster"]
   ING <--> AI["Google Gemini: enrich, match, brief"]
   ING --> DB[("D1 database")]
   ING -->|precomputed lists| KV[("KV cache")]
@@ -108,7 +108,7 @@ npm run build           # vinext build + asset guard
 
 ## Current scope & limitations
 
-- **Sources & clustering:** Tracks 6 configured feeds (with per-source backoff when a feed such as TechCrunch answers HTTP 403); single-source events are capped at `medium` display severity until corroborated by another outlet.
+- **Sources & clustering:** Tracks 5 active feeds (with per-source backoff when a feed keeps failing); single-source events are capped at `medium` display severity until corroborated by another outlet.
 - **No email delivery yet:** The site collects no email addresses and sends no emails (`/settings` hides digest controls and `/privacy` guarantees zero email collection).
 - **Single production environment:** Local development uses emulated D1/KV; there is no separate cloud staging deployment yet.
 - **CSP in report-only mode:** Content Security Policy headers currently run in report-only mode while other security headers (`HSTS`, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`) enforce on both Workers.

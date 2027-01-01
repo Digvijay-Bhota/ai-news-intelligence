@@ -112,6 +112,8 @@ function splitSql(sql: string): string[] {
 async function setupSchema(): Promise<Record<string, Source>> {
   for (const stmt of splitSql(schemaSql)) await DB.prepare(stmt).run();
   // These runs cover the starter feeds only; the sources added by migration 0017 have no stub feed here.
+  // TechCrunch is seeded inactive (migration 0020) but is still the fixture for a second publisher.
+  await DB.prepare("UPDATE sources SET active = 1 WHERE name = 'TechCrunch'").run();
   await DB.prepare("UPDATE sources SET active = 0 WHERE name IN ('The Next Web', 'SiliconANGLE', 'The Decoder')").run();
   const rows = (await DB.prepare('SELECT * FROM sources').all<Source>()).results;
   return Object.fromEntries(rows.map(r => [r.name, r]));
