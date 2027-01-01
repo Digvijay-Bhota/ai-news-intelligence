@@ -9,6 +9,7 @@ const navLinks: { name: string; href: string }[] = [
   { name: 'Events', href: '/events' },
   { name: 'For You', href: '/foryou' },
   { name: 'Topics', href: '/topics' },
+  { name: 'Search', href: '/search' },
   { name: 'Saved', href: '/saved' },
   { name: 'Settings', href: '/settings' },
 ];

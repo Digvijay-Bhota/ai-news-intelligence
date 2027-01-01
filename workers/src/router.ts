@@ -4,6 +4,7 @@
  * PUBLIC:
  *   GET  /api/v1/health
  *   GET  /api/v1/feed
+ *   GET  /api/v1/search
  *   GET  /api/v1/preferences
  *   POST /api/v1/preferences
  *   GET  /api/v1/saved
@@ -19,6 +20,7 @@
  */
 
 import { getEventFreshness } from "./utils/freshness";
+import { searchEvents, SEARCH_MIN_QUERY, SEARCH_MAX_QUERY } from './utils/search-events';
 import type {
   Env, ApiResponse, ArticleRaw, FeedItem, EventBrief, EventBriefMetadata,
   EventBriefAttempt, EventBriefAttemptStatus, EventBriefFailureClass, EventBriefRow,
@@ -1349,6 +1351,16 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
       await authenticate(request, env, false);
       const rateInfo = applyPublicReadRateLimit(request, '/api/v1/feed', env);
       response = await handleFeed(request, env);
+      return applyCors(request, response, env, rateLimitHeaders(rateInfo));
+    }
+
+    if (path === '/api/v1/search' && request.method === 'GET') {
+      const rateInfo = applyPublicReadRateLimit(request, '/api/v1/search', env);
+      const query = (url.searchParams.get('q') ?? '').trim().slice(0, SEARCH_MAX_QUERY);
+      if (query.length < SEARCH_MIN_QUERY) {
+        throw new BadRequestError(`q must be at least ${SEARCH_MIN_QUERY} characters`);
+      }
+      response = success(await searchEvents(env, query), 200, { 'Cache-Control': 'public, max-age=300' });
       return applyCors(request, response, env, rateLimitHeaders(rateInfo));
     }
 

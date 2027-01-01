@@ -91,6 +91,7 @@ describe('Header navigation link', () => {
       'Events',
       'For You',
       'Topics',
+      'Search',
       'Saved',
       'Settings',
     ]);
