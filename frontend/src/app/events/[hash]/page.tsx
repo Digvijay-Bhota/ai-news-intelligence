@@ -13,6 +13,7 @@ import { SourceChip } from '../../../components/Editorial/SourceChip';
 import { CommunityDiscussion } from '../../../components/CommunityDiscussion';
 import { StoryReactions } from '../../../components/StoryReactions';
 import { ExplainEvent } from '../../../components/ExplainEvent';
+import { RelatedStories } from '../../../components/RelatedStories';
 import { EventBriefCard } from '../../../components/EventBriefCard';
 import { ShareButton } from '../../../components/ShareButton';
 import { CopyLinkButton } from '../../../components/CopyLinkButton';
@@ -310,6 +311,8 @@ export default async function EventPage({ params }: { params: Promise<{ hash: st
           ))}
         </div>
       </section>
+
+      <RelatedStories eventHash={event.hash} />
 
       <CommunityDiscussion eventHash={hash} />
     </article>
