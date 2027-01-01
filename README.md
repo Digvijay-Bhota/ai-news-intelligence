@@ -2,7 +2,7 @@
 
 An event-centric AI news intelligence product built on Cloudflare's free tier. Every hour it ingests RSS feeds, removes duplicates, enriches articles with Google Gemini, clusters coverage into ongoing events, and synthesizes grounded event briefs—showing what happened, what changed since the previous brief, and where sources agree or disagree.
 
-**Live site:** https://frontend.ai-news-intelligence.workers.dev/  
+**Live site:** https://ainews.pahadiroots.com.de/  
 **Demo video:** https://www.youtube.com/watch?v=UWQba_G2C5M  
 **3-minute walkthrough:** [docs/demo-guide.md](docs/demo-guide.md) · **Full architecture:** [docs/architecture.md](docs/architecture.md) · **Release log:** [docs/release-runbook.md](docs/release-runbook.md)
 
