@@ -17,6 +17,7 @@ import { generateCommunitySignalsForEvent } from './community-signal-generator';
 import { GeminiDeferredError, MAX_ATTEMPTS_PER_TASK } from './model-router';
 import { countedD1, createD1QueryCounter, runWithD1QueryCounter, type D1QueryCounter } from '../db/query-counter';
 import { pruneRateLimitLogs } from '../utils/rate-limiter';
+import { semanticIndexEnabled, updateSemanticIndex, type SemanticIndexResult } from './semantic-index';
 import { precomputeEventsCache, type EventsPrecomputeResult } from '../utils/events-cache';
 import { precomputeReactionCounts, type ReactionCountsPrecomputeResult } from '../utils/reactions';
 import {
@@ -57,6 +58,8 @@ export const ARTICLE_INTERNAL_RESERVE = 40;
  * and generates five briefs measured under 150 locally.
  */
 export const BRIEF_STAGE_INTERNAL_RESERVE = 200;
+/** Internal subrequests the semantic index update may need (D1, AI and Vectorize). */
+export const SEMANTIC_INDEX_INTERNAL_RESERVE = 10;
 /**
  * Wall time: a Cron Trigger invocation may run for at most 15 minutes. The
  * 7-day peak before this guard was 667 s (6 articles and 5 briefs), and a
@@ -221,6 +224,12 @@ export interface PipelineRunSummary {
    * (it is logged as 'reaction_counts_precompute_failed').
    */
   reaction_counts?: ReactionCountsPrecomputeResult | null;
+  /**
+   * Articles added to and removed from the semantic index (tasks/semantic-index.ts).
+   * Absent when the index is off or the run had no room for it; null if the
+   * update failed, which never fails the run.
+   */
+  semantic_index?: SemanticIndexResult | null;
 }
 
 const ERROR_SUMMARY_LENGTH = 200;
@@ -606,6 +615,22 @@ async function runPipelineCounted(env: Env, counter: D1QueryCounter, budget: Run
         console.warn(JSON.stringify({ event: 'reaction_counts_precompute_failed', error: errorText(precomputeError) }));
       } catch {
         // logging must never affect the run
+      }
+    }
+    // Semantic index: embeds new processed articles and removes old ones. Never fails the run.
+    if (semanticIndexEnabled(env)) {
+      const internalUsed = counter.active && budget.active ? counter.queries + budget.kv : 0;
+      if (internalUsed + SEMANTIC_INDEX_INTERNAL_RESERVE <= INTERNAL_SUBREQUEST_BUDGET) {
+        try {
+          summary.semantic_index = await updateSemanticIndex(env, countedD1(env.DB), summary.completed_at);
+        } catch (indexError) {
+          summary.semantic_index = null;
+          try {
+            console.warn(JSON.stringify({ event: 'semantic_index_failed', error: errorText(indexError) }));
+          } catch {
+            // logging must never affect the run
+          }
+        }
       }
     }
     summary.d1_queries = counter.active ? counter.queries : null;

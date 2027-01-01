@@ -48,6 +48,12 @@ export interface Env {
    * unset, empty, "false" or any other value means no capture and no writes.
    */
   GEMINI_TELEMETRY_ENABLED?: string;
+  /** Workers AI, used to embed articles (tasks/semantic-index.ts). */
+  AI?: Ai;
+  /** Vectorize index of article embeddings: 384 dimensions, cosine. */
+  ARTICLE_INDEX?: Vectorize;
+  /** Only exactly "true" lets the hourly run update the semantic index. */
+  SEMANTIC_INDEX_ENABLED?: string;
   PIPELINE_TOKEN_ID: string;
   ENVIRONMENT: string;
   CORS_ORIGIN: string;
