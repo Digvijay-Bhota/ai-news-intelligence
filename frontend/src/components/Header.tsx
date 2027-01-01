@@ -28,6 +28,8 @@ export function Header() {
             className="inline-flex min-h-[44px] items-center font-serif font-bold text-ink text-xl tracking-tight shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
             aria-label="AI News Intelligence — Home"
           >
+            {/* eslint-disable-next-line @next/next/no-img-element -- a small static icon */}
+            <img src="/icon-192.png" alt="" width={28} height={28} className="mr-2 rounded-md" />
             Intelligence
           </Link>
 
