@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { plural } from './utils';
 
 /** Public origin of the production frontend; absolute URLs in share tags and the sitemap use it. */
-export const SITE_URL = 'https://news.pahadiroots.com.de';
+export const SITE_URL = 'https://ainews.pahadiroots.com.de';
 export const SITE_NAME = 'AI News Intelligence';
 export const SITE_DESCRIPTION =
   'Technology news from several publishers, grouped into events with short AI briefs that link to the original reporting.';

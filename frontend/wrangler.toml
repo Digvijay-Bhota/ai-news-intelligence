@@ -4,7 +4,7 @@ compatibility_date = "2024-09-23"
 compatibility_flags = ["nodejs_compat"]
 # The old *.workers.dev address keeps working: adding a route would switch it off.
 workers_dev = true
-routes = [{ pattern = "news.pahadiroots.com.de", custom_domain = true }]
+routes = [{ pattern = "ainews.pahadiroots.com.de", custom_domain = true }]
 
 [build]
 command = "npm run build"
