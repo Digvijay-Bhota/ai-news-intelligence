@@ -370,8 +370,9 @@ CREATE INDEX IF NOT EXISTS idx_request_logs_nonce ON request_logs(nonce);
 -- Feed URLs are the ones each publisher declares (see migration 0012 for sources).
 -- Ars Technica's feed URL could not be verified from the publisher, so it stays NULL
 -- and the fetcher skips it until a verified URL is set.
+-- TechCrunch is inactive (see migration 0020).
 INSERT OR IGNORE INTO sources (name, feed_url, base_url, source_type, active) VALUES
-  ('TechCrunch', 'https://techcrunch.com/feed/', 'https://techcrunch.com', 'rss', 1),
+  ('TechCrunch', 'https://techcrunch.com/feed/', 'https://techcrunch.com', 'rss', 0),
   ('The Verge', 'https://www.theverge.com/rss/index.xml', 'https://theverge.com', 'rss', 1),
   ('Ars Technica', NULL, 'https://arstechnica.com', 'rss', 1),
   -- Added by migration 0017.
