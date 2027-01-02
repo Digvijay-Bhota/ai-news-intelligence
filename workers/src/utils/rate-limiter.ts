@@ -55,10 +55,11 @@ export async function checkPublicRateLimit(
 export function checkPublicReadRateLimit(
   request: Request,
   endpoint: string,
-  env: Env
+  env: Env,
+  endpointMax?: number
 ): { allowed: boolean; remaining: number; resetAt: number; limit: number } {
   const windowSeconds = positiveInt(env.PUBLIC_RATE_LIMIT_WINDOW_SECONDS, DEFAULT_PUBLIC_WINDOW);
-  const maxRequests = positiveInt(env.PUBLIC_RATE_LIMIT_MAX_REQUESTS, DEFAULT_PUBLIC_MAX);
+  const maxRequests = endpointMax ?? positiveInt(env.PUBLIC_RATE_LIMIT_MAX_REQUESTS, DEFAULT_PUBLIC_MAX);
 
   const result = publicReadLimiter.check(`${getClientIp(request)}|${endpoint}`, windowSeconds, maxRequests);
   if (!result.allowed) {

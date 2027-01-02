@@ -27,9 +27,10 @@ export async function applyPublicRateLimit(
 export function applyPublicReadRateLimit(
   request: Request,
   endpoint: string,
-  env: Env
+  env: Env,
+  maxRequests?: number
 ): RateLimitInfo {
-  const result = checkPublicReadRateLimit(request, endpoint, env);
+  const result = checkPublicReadRateLimit(request, endpoint, env, maxRequests);
   return { limit: result.limit, remaining: result.remaining, resetAt: result.resetAt };
 }
 

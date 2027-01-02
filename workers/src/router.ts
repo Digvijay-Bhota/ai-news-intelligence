@@ -20,7 +20,7 @@
  */
 
 import { getEventFreshness } from "./utils/freshness";
-import { searchEvents, SEARCH_MIN_QUERY, SEARCH_MAX_QUERY } from './utils/search-events';
+import { searchEvents, SEARCH_MIN_QUERY, SEARCH_MAX_QUERY, SEARCH_MAX_PER_WINDOW } from './utils/search-events';
 import type {
   Env, ApiResponse, ArticleRaw, FeedItem, EventBrief, EventBriefMetadata,
   EventBriefAttempt, EventBriefAttemptStatus, EventBriefFailureClass, EventBriefRow,
@@ -1371,7 +1371,7 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
     }
 
     if (path === '/api/v1/search' && request.method === 'GET') {
-      const rateInfo = applyPublicReadRateLimit(request, '/api/v1/search', env);
+      const rateInfo = applyPublicReadRateLimit(request, '/api/v1/search', env, SEARCH_MAX_PER_WINDOW);
       const query = (url.searchParams.get('q') ?? '').trim().slice(0, SEARCH_MAX_QUERY);
       if (query.length < SEARCH_MIN_QUERY) {
         throw new BadRequestError(`q must be at least ${SEARCH_MIN_QUERY} characters`);
