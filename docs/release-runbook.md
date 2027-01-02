@@ -2806,3 +2806,29 @@ button) and #119 (uptime workflow and changelog). No migration and no secret cha
 - Health after the 08:00 UTC cron run: `200 healthy` on backend `cc4f02c0`; 6 sources active,
   5 healthy, 1 with an open circuit breaker.
 
+
+### Releases of 2027-01-01 (recorded after the fact)
+
+PRs #121 (demo video), #122 (retire the TechCrunch feed, migration `0020`), #123 (MIT license),
+#124 (add Help Net Security, migration `0021`), #125 (semantic index: Vectorize index
+`ai-news-articles`, migration `0022`), #126 (manifest and icons) and #129
+(`ainews.pahadiroots.com.de`). No version ids or deploy times were recorded for these. The effect of
+migrations `0020` to `0022` was checked on production on 2027-01-02: TechCrunch inactive, Help Net
+Security active, `article_embeddings` populated (950 rows).
+
+### Release 29 (backend and frontend), 2027-01-02 (`7b0fd39`)
+
+Released PRs #127 (related stories), #128 (search by meaning with a word-match fallback), #130
+(Cloudflare Web Analytics and the Privacy page), #131 (fewer KV writes) and #132 (lower D1 reads
+and Worker requests, per-visitor limits). No migration and no rollback.
+
+- Backend `8aff18ff-d648-4a6c-98e3-a39e5695b5c7` (deployed 09:49 UTC), then frontend
+  `8c174f16-6156-4317-92b3-42734deb5e55`. Previous version ids were not recorded.
+- CI passed on `7b0fd39`.
+- Health at 11:20 UTC, after the 11:00 UTC cron run: `healthy` on the new backend version; 6 sources
+  active, 6 healthy, no open circuit breaker.
+- Analytics: the deploy run's single check found no `cloudflareinsights` in the HTML. A later browser
+  check of `/privacy` found the script in the server HTML, and the beacon request returned HTTP 204.
+  Cloudflare also injects a second beacon script of its own into browser page loads.
+- **Not verified**: search results and related stories on the live site, and the load the site can
+  take. The score thresholds (search 0.6, related stories 0.75) are still untuned first guesses.
