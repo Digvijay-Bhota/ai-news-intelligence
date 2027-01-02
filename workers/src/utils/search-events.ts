@@ -1,0 +1,92 @@
+/**
+ * Event search by meaning: embed the query and find the closest articles in the
+ * semantic index. Falls back to matching words in event titles when the index is
+ * off, fails, or finds nothing.
+ */
+
+import type { Env } from '../types';
+import { EMBEDDING_MODEL, EMBEDDING_POOLING, semanticIndexEnabled } from '../tasks/semantic-index';
+
+export const SEARCH_MIN_QUERY = 2;
+export const SEARCH_MAX_QUERY = 100;
+export const SEARCH_LIMIT = 10;
+/** Cosine score below which a match is not shown. Tune against real results. */
+export const SEARCH_MIN_SCORE = 0.6;
+/** Recommended by the model's authors for short queries (not for the documents). */
+export const QUERY_PREFIX = 'Represent this sentence for searching relevant passages: ';
+const MATCHES = 40;
+/** The word match reads at most this many of the newest events (D1 read quota). */
+const KEYWORD_SCAN = 2_000;
+
+export interface SearchHit {
+  event_hash: string;
+  title: string;
+  started_at: number | null;
+}
+
+export interface SearchOutcome {
+  mode: 'meaning' | 'keyword';
+  results: SearchHit[];
+}
+
+async function meaningSearch(env: Env, query: string): Promise<SearchHit[]> {
+  const ai = env.AI;
+  const index = env.ARTICLE_INDEX;
+  if (!semanticIndexEnabled(env) || !ai || !index) return [];
+
+  const response = (await ai.run(EMBEDDING_MODEL, {
+    text: [QUERY_PREFIX + query],
+    pooling: EMBEDDING_POOLING,
+  })) as { data?: number[][] };
+  const vector = response.data?.[0];
+  if (!vector) return [];
+
+  const { matches } = await index.query(vector, { topK: MATCHES });
+  const scores = new Map<number, number>();
+  for (const match of matches) {
+    if (match.score >= SEARCH_MIN_SCORE) scores.set(Number(match.id), match.score);
+  }
+  if (scores.size === 0) return [];
+
+  const rows = await env.DB.prepare(
+    `SELECT ae.article_raw_id AS article_id, ev.event_hash, ev.title, ev.started_at
+     FROM article_events ae JOIN events ev ON ev.id = ae.event_id
+     WHERE ae.article_raw_id IN (SELECT value FROM json_each(?1)) AND ev.status = 'active'`
+  )
+    .bind(JSON.stringify([...scores.keys()]))
+    .all<SearchHit & { article_id: number }>();
+
+  const best = new Map<string, { hit: SearchHit; score: number }>();
+  for (const { article_id, ...hit } of rows.results ?? []) {
+    const score = scores.get(article_id) ?? 0;
+    if (score > (best.get(hit.event_hash)?.score ?? 0)) best.set(hit.event_hash, { hit, score });
+  }
+  return [...best.values()]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, SEARCH_LIMIT)
+    .map((entry) => entry.hit);
+}
+
+async function keywordSearch(env: Env, query: string): Promise<SearchHit[]> {
+  const pattern = `%${query.replace(/[\\%_]/g, '\\$&')}%`;
+  const rows = await env.DB.prepare(
+    `SELECT event_hash, title, started_at FROM events
+     WHERE id > (SELECT COALESCE(MAX(id), 0) FROM events) - ?2
+       AND +status = 'active' AND title LIKE ?1 ESCAPE '\\'
+     ORDER BY id DESC
+     LIMIT ?3`
+  )
+    .bind(pattern, KEYWORD_SCAN, SEARCH_LIMIT)
+    .all<SearchHit>();
+  return rows.results ?? [];
+}
+
+export async function searchEvents(env: Env, query: string): Promise<SearchOutcome> {
+  try {
+    const results = await meaningSearch(env, query);
+    if (results.length > 0) return { mode: 'meaning', results };
+  } catch (err) {
+    console.error('Meaning search failed:', err instanceof Error ? err.message : 'unknown error');
+  }
+  return { mode: 'keyword', results: await keywordSearch(env, query) };
+}
