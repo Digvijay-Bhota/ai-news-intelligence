@@ -172,19 +172,19 @@ describe('Pipeline-run summary (local D1)', () => {
     const put = vi.spyOn(cache, 'put');
     await runPipeline(createMockEnv({ DB, CACHE: cache }));
     expect(put.mock.calls.map((c) => c[0])).toContain('active_events:');
-    expect(put).toHaveBeenCalledTimes(18);
+    expect(put.mock.calls.map((c) => c[0])).toEqual(['active_events:', 'active_events:all']);
     let { row, summary } = await latestRun();
     expect(row.status).toBe('completed');
-    expect(summary.events_cache).toEqual({ shapes: 18, written: 18, failed: 0, skipped: null });
-    // 18 puts are counted as KV operations of the run.
-    expect(summary.subrequests.kv).toBeGreaterThanOrEqual(18);
+    expect(summary.events_cache).toEqual({ shapes: 18, written: 2, failed: 0, skipped: null });
+    // The 2 puts are counted as KV operations of the run.
+    expect(summary.subrequests.kv).toBeGreaterThanOrEqual(2);
 
     put.mockRejectedValue(new Error('KV put limit exceeded'));
     await runPipeline(createMockEnv({ DB, CACHE: cache }));
     ({ row, summary } = await latestRun());
     expect(row.status).toBe('completed');
     expect(row.error_message).toBeNull();
-    expect(summary.events_cache).toEqual({ shapes: 18, written: 0, failed: 18, skipped: null });
+    expect(summary.events_cache).toEqual({ shapes: 18, written: 0, failed: 2, skipped: null });
     // Nothing was listed in the first run's empty database, so no reaction counts were attempted.
     expect(summary.reaction_counts).toEqual({ stories: 0, posts: 0, written: false, truncated: false, skipped: 'no_events' });
   });
@@ -201,12 +201,12 @@ describe('Pipeline-run summary (local D1)', () => {
       const realPut = cache.put.bind(cache) as (...args: unknown[]) => Promise<void>;
       const put = vi.spyOn(cache, 'put');
       await runPipeline(createMockEnv({ DB, CACHE: cache }));
-      // 18 events views + 1 reaction counts key.
-      expect(put).toHaveBeenCalledTimes(19);
+      // 2 events keys + 1 reaction counts key.
+      expect(put).toHaveBeenCalledTimes(3);
       let { row, summary } = await latestRun();
       expect(row.status).toBe('completed');
       expect(summary.reaction_counts).toEqual({ stories: 1, posts: 0, written: true, truncated: false, skipped: null });
-      expect(summary.subrequests.kv).toBeGreaterThanOrEqual(19);
+      expect(summary.subrequests.kv).toBeGreaterThanOrEqual(3);
       const stored = JSON.parse((await cache.get('reaction_counts:v1'))!);
       expect(stored.counts).toEqual({ 'story:rx-listed': { insightful: 2 } });
 
@@ -218,7 +218,7 @@ describe('Pipeline-run summary (local D1)', () => {
       ({ row, summary } = await latestRun());
       expect(row.status).toBe('completed');
       expect(row.error_message).toBeNull();
-      expect(summary.events_cache).toEqual({ shapes: 18, written: 18, failed: 0, skipped: null });
+      expect(summary.events_cache).toEqual({ shapes: 18, written: 2, failed: 0, skipped: null });
       expect(summary.reaction_counts).toBeNull();
     } finally {
       await DB.prepare('DELETE FROM reactions').run();

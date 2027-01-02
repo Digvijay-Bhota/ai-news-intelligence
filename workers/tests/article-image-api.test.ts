@@ -140,8 +140,8 @@ describe('Article image fields on API responses (local D1)', () => {
     expect(article).toMatchObject({ title: 'Served from cache', ...NULLS });
   });
 
-  // Raised from 60 s and 300 s: the free plan allows 1,000 KV writes a day (see FEED_CACHE_TTL_SECONDS in router.ts).
-  it('caches the feed for 600s and event and article detail for 900s', async () => {
+  // Raised to one hour (the data changes hourly): the free plan allows 1,000 KV writes a day (see FEED_CACHE_TTL_SECONDS in router.ts).
+  it('caches the feed and event and article detail for 3600s', async () => {
     const now = Math.floor(Date.now() / 1000);
     await get('/api/v1/feed', env);
     await get(`/api/v1/events/${EVENT_HASH}`, env);
@@ -151,11 +151,11 @@ describe('Article image fields on API responses (local D1)', () => {
       const entry = keys.find(k => k.name === key);
       return (entry?.expiration ?? 0) - now;
     };
-    expect(await ttl(generateCacheKey('feed', { limit: 20, offset: 0 }))).toBeGreaterThanOrEqual(598);
-    expect(await ttl(generateCacheKey('feed', { limit: 20, offset: 0 }))).toBeLessThanOrEqual(601);
+    expect(await ttl(generateCacheKey('feed', { limit: 20, offset: 0 }))).toBeGreaterThanOrEqual(3598);
+    expect(await ttl(generateCacheKey('feed', { limit: 20, offset: 0 }))).toBeLessThanOrEqual(3601);
     for (const key of [generateCacheKey('event_detail', { hash: EVENT_HASH }), generateCacheKey('article_detail', { id: 1 })]) {
-      expect(await ttl(key)).toBeGreaterThanOrEqual(898);
-      expect(await ttl(key)).toBeLessThanOrEqual(901);
+      expect(await ttl(key)).toBeGreaterThanOrEqual(3598);
+      expect(await ttl(key)).toBeLessThanOrEqual(3601);
     }
   });
 

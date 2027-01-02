@@ -8,6 +8,7 @@ import { Inter, Lora } from 'next/font/google';
 import Link from 'next/link';
 import { ISSUES_URL } from '../lib/site';
 import { THEME_INIT_SCRIPT } from '../lib/theme';
+import { ANALYTICS_BEACON_CONFIG, ANALYTICS_SCRIPT_URL } from '../lib/analytics';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-sans', display: 'swap' });
 const lora = Lora({ subsets: ['latin'], variable: '--font-serif', display: 'swap' });
@@ -66,6 +67,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             </nav>
           </div>
         </footer>
+        <script type="module" defer src={ANALYTICS_SCRIPT_URL} data-cf-beacon={ANALYTICS_BEACON_CONFIG} />
       </body>
     </html>
   );

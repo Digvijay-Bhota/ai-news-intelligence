@@ -13,7 +13,7 @@ export default function PrivacyPage() {
   return (
     <InfoPage
       title="Privacy"
-      intro="There are no accounts, no sign-in and no email collection. The site does not load analytics or advertising scripts. This page lists what it does store."
+      intro="There are no accounts, no sign-in and no email collection, and no advertising scripts. This page lists what is stored and counted."
     >
       <InfoSection title="One anonymous cookie">
         <p>
@@ -39,6 +39,15 @@ export default function PrivacyPage() {
         <p>
           Your browser also keeps your saved, hidden and followed items in its local storage, and briefly caches some
           event data in session storage.
+        </p>
+      </InfoSection>
+
+      <InfoSection title="Visitor counts">
+        <p>
+          The site uses Cloudflare Web Analytics to count visits and page views and to measure how quickly pages load.
+          Its script sets no cookies, keeps nothing in your browser and is not linked to the cookie ID. It reports
+          details such as the page path (without the query string), the referring site, country, browser and device
+          type.
         </p>
       </InfoSection>
 

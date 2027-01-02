@@ -2,7 +2,10 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   EVENTS_PRECOMPUTE_D1_STATEMENTS,
   EVENTS_PRECOMPUTE_INTERNAL_CAP,
+  EVENTS_BUNDLE_KEY,
   EVENTS_CACHE_TTL_SECONDS,
+  eventsFromBundle,
+  loadLeadImages,
   PRECOMPUTED_SHAPES,
   attachLeadImages,
   eventsShapeKey,
@@ -78,7 +81,7 @@ describe('PRECOMPUTED_SHAPES', () => {
     expect(new Set(PRECOMPUTED_SHAPES.map(eventsShapeKey)).size).toBe(18);
     expect(eventsShapeKey(PRECOMPUTED_SHAPES[0])).toBe('active_events:');
     expect(eventsShapeKey({ sort: 'priority' })).toBe('active_events:');
-    expect(24 * PRECOMPUTED_SHAPES.length).toBeLessThan(500);
+    expect(PRECOMPUTED_SHAPES.map(eventsShapeKey)).not.toContain(EVENTS_BUNDLE_KEY);
   });
 });
 
@@ -118,22 +121,28 @@ function dbWithRows(rows: ActiveEventStatRow[], imageRows: EventImageCandidateRo
   return { db, sqls, binds };
 }
 
+/** A precomputed shape as the route reads it: the default from its key, the others from the bundle. */
+async function readShape(cache: KVNamespace, shape: Parameters<typeof eventsShapeKey>[0]) {
+  if (eventsShapeKey(shape) === 'active_events:') return JSON.parse((await cache.get('active_events:')) as string);
+  return eventsFromBundle(JSON.parse((await cache.get(EVENTS_BUNDLE_KEY)) as string), shape)!;
+}
+
 describe('precomputeEventsCache', () => {
-  it('uses 2 D1 statements (stats + one batched lead-image query) and one 24-hour KV put per shape', async () => {
+  it('uses 2 D1 statements (stats + one batched lead-image query) and 2 24-hour KV puts', async () => {
     const { db, sqls, binds } = dbWithRows(ROWS);
     const cache = createMockKVNamespace();
     const put = vi.spyOn(cache, 'put');
     const res = await precomputeEventsCache(createMockEnv({ DB: db, CACHE: cache }), NOW, 100);
-    expect(res).toEqual({ shapes: 18, written: 18, failed: 0, skipped: null });
+    expect(res).toEqual({ shapes: 18, written: 2, failed: 0, skipped: null });
     expect(EVENTS_PRECOMPUTE_D1_STATEMENTS).toBe(2);
     expect(sqls).toHaveLength(EVENTS_PRECOMPUTE_D1_STATEMENTS);
     // The one image statement gets every listed event id once, as a JSON array (never one query per event or shape).
     expect(binds).toHaveLength(1);
     expect(JSON.parse(binds[0][0] as string).sort((a: number, b: number) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
-    expect(put).toHaveBeenCalledTimes(18);
+    expect(put.mock.calls.map((c) => c[0])).toEqual(['active_events:', EVENTS_BUNDLE_KEY]);
     for (const call of put.mock.calls) expect(call[2]).toEqual({ expirationTtl: EVENTS_CACHE_TTL_SECONDS });
     expect(EVENTS_CACHE_TTL_SECONDS).toBe(86400);
-    const stored = JSON.parse((await cache.get('active_events:severity=critical')) as string);
+    const stored = await readShape(cache, { severity: 'critical' });
     expect(stored.items.map((i: { id: number }) => i.id)).toEqual([8, 2, 4]);
     expect(Object.keys(stored).sort()).toEqual(['generated_at', 'items', 'summary']);
     expect(stored.generated_at).toBe(NOW);
@@ -148,7 +157,7 @@ describe('precomputeEventsCache', () => {
       return { image_url, image_credit, image_link };
     };
     for (const shape of PRECOMPUTED_SHAPES) {
-      const stored = JSON.parse((await cache.get(eventsShapeKey(shape))) as string);
+      const stored = await readShape(cache, shape);
       for (const item of stored.items) {
         expect(Object.keys(item)).toEqual(expect.arrayContaining(['image_url', 'image_credit', 'image_link']));
       }
@@ -162,12 +171,30 @@ describe('precomputeEventsCache', () => {
     }
   });
 
+  it('every shape reads back exactly as it was selected, and the bundle holds each event once', async () => {
+    const { db } = dbWithRows(ROWS);
+    const cache = createMockKVNamespace();
+    const env = createMockEnv({ DB: db, CACHE: cache });
+    await precomputeEventsCache(env, NOW, 0);
+    const selected = PRECOMPUTED_SHAPES.map((shape) => selectEvents(ROWS, NOW, shape));
+    const images = await loadLeadImages(env, selected.flatMap((p) => p.items.map((i) => i.id)));
+    for (const [i, shape] of PRECOMPUTED_SHAPES.entries()) {
+      const expected = { ...selected[i], items: attachLeadImages(selected[i].items, images) };
+      // Compared as JSON text: this is what the route returns, field order included.
+      expect(JSON.stringify(await readShape(cache, shape)), eventsShapeKey(shape)).toBe(JSON.stringify(expected));
+    }
+    const bundle = JSON.parse((await cache.get(EVENTS_BUNDLE_KEY)) as string);
+    const ids = bundle.items.map((i: { id: number }) => i.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(Object.keys(bundle.shapes)).toHaveLength(17);
+  });
+
   it('still writes every shape, with null images, when the image statement fails', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { db } = dbWithRows(ROWS, IMAGE_ROWS, new Error('D1 image query failed'));
     const cache = createMockKVNamespace();
     const res = await precomputeEventsCache(createMockEnv({ DB: db, CACHE: cache }), NOW, 0);
-    expect(res).toEqual({ shapes: 18, written: 18, failed: 0, skipped: null });
+    expect(res).toEqual({ shapes: 18, written: 2, failed: 0, skipped: null });
     const stored = JSON.parse((await cache.get('active_events:')) as string);
     expect(stored.items.every((i: { image_url: unknown }) => i.image_url === null)).toBe(true);
     expect(warn).toHaveBeenCalledTimes(1);
@@ -178,7 +205,7 @@ describe('precomputeEventsCache', () => {
   it('runs no image statement when no event is listed', async () => {
     const { db, sqls } = dbWithRows([]);
     const res = await precomputeEventsCache(createMockEnv({ DB: db, CACHE: createMockKVNamespace() }), NOW, 0);
-    expect(res.written).toBe(18);
+    expect(res.written).toBe(2);
     expect(sqls).toHaveLength(1);
   });
 
@@ -187,12 +214,12 @@ describe('precomputeEventsCache', () => {
     const cache = createMockKVNamespace();
     const put = vi.spyOn(cache, 'put');
     const env = createMockEnv({ DB: db, CACHE: cache });
-    // 2 D1 statements + 18 puts must fit under the cap.
-    expect((await precomputeEventsCache(env, NOW, EVENTS_PRECOMPUTE_INTERNAL_CAP - 19)).skipped).toBe('budget');
+    // 2 D1 statements + 2 puts must fit under the cap.
+    expect((await precomputeEventsCache(env, NOW, EVENTS_PRECOMPUTE_INTERNAL_CAP - 3)).skipped).toBe('budget');
     expect(sqls).toHaveLength(0);
     expect(put).not.toHaveBeenCalled();
     // Exactly at the cap still runs.
-    expect((await precomputeEventsCache(env, NOW, EVENTS_PRECOMPUTE_INTERNAL_CAP - 20)).skipped).toBeNull();
+    expect((await precomputeEventsCache(env, NOW, EVENTS_PRECOMPUTE_INTERNAL_CAP - 4)).skipped).toBeNull();
   });
 
   it('counts failed puts and still writes the rest', async () => {
@@ -203,7 +230,7 @@ describe('precomputeEventsCache', () => {
     vi.spyOn(cache, 'put').mockImplementation(((k: string, v: string, o?: unknown) =>
       ++n % 2 === 0 ? Promise.reject(new Error('KV put limit exceeded')) : real(k, v, o)) as never);
     const res = await precomputeEventsCache(createMockEnv({ DB: db, CACHE: cache }), NOW, 0);
-    expect(res).toMatchObject({ written: 9, failed: 9 });
+    expect(res).toMatchObject({ written: 1, failed: 1 });
   });
 
   it('throws on a D1 error (the orchestrator catches it)', async () => {

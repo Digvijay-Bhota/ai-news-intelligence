@@ -67,6 +67,14 @@ describe('static trust pages', () => {
     expect(text).toMatch(/only your message and its selected type/);
     expect(text).toMatch(/do not include personal details/i);
   });
+
+  it('Privacy says that visits are counted, and by whom', () => {
+    const { container } = render(<PrivacyPage />);
+    const text = container.textContent ?? '';
+    expect(text).toContain('Cloudflare Web Analytics');
+    expect(text).toMatch(/sets no cookies/);
+    expect(text).not.toMatch(/does not load analytics/i);
+  });
 });
 
 describe('Sources page', () => {
@@ -113,6 +121,13 @@ describe('footer', () => {
       expect(footer).toContain(`href="${href}"`);
     }
     expect(footer).toContain('Suggest an idea');
+  });
+
+  it('the layout loads the visitor counter once', async () => {
+    const { default: RootLayout } = await import('../src/app/layout');
+    const html = renderToStaticMarkup(<RootLayout><p>page</p></RootLayout>);
+    expect(html.split('https://static.cloudflareinsights.com/beacon.min.js')).toHaveLength(2);
+    expect(html).toContain('data-cf-beacon=');
   });
 });
 
