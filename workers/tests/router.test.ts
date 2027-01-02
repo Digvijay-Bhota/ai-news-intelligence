@@ -107,8 +107,8 @@ it('GET /api/v1/events returns active events', async () => {
 
     it('GET /api/v1/events serves a precomputed filtered shape from KV', async () => {
       const env = makeEnv();
-      const payload = { items: [], summary: { total: 0, developing: 0, active: 0, stale: 0 } };
-      await env.CACHE.put('active_events:freshness=active&sort=recent', JSON.stringify(payload));
+      const payload = { items: [], summary: { total: 0, developing: 0, active: 0, stale: 0 }, generated_at: 1 };
+      await env.CACHE.put('active_events:all', JSON.stringify({ ...payload, shapes: { 'active_events:freshness=active&sort=recent': [] } }));
       const res = await route(await signedRequest('http://localhost/api/v1/events?freshness=active&sort=recent', 'GET'), env);
       expect(res.status).toBe(200);
       expect(((await res.json()) as any).data).toEqual(payload);

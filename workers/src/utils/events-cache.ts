@@ -5,7 +5,8 @@
  * `precomputeEventsCache` reads the stats of every active event once (one D1
  * statement), derives the list + summary of each supported shape in memory, adds the
  * lead image of every listed event (one more statement for all of them) and
- * writes each to KV. The values are the same for every visitor.
+ * writes two KV values: the default shape, and one bundle holding all the other
+ * shapes (EventsBundle). The values are the same for every visitor.
  *
  * `selectEvents` mirrors the filter, order and LIMIT of DbClient.getActiveEvents
  * (the SQL stays the fallback for the default shape on a KV miss).
@@ -66,9 +67,10 @@ export const EVENTS_PRECOMPUTE_D1_STATEMENTS = 2;
 /**
  * The shapes the events page can request and that are precomputed (18):
  * the default, each single filter or non-default sort, and each freshness with
- * each non-default sort. KV writes: 18 a run, 432 a day (the default shape's D1
- * fallback writes only when its key is missing). Any other valid shape is
- * derived in memory from the default value (filterEventsPayload).
+ * each non-default sort. KV writes: EVENTS_PRECOMPUTE_KV_PUTS a run, 48 a day
+ * (the default shape's D1 fallback writes only when its key is missing). Any
+ * other valid shape is derived in memory from the default value
+ * (filterEventsPayload).
  */
 export const PRECOMPUTED_SHAPES: readonly EventsShape[] = (() => {
   const shapes: EventsShape[] = [{}];
@@ -88,6 +90,49 @@ export function eventsShapeKey(shape: EventsShape): string {
     severity: shape.severity,
     sort: shape.sort && shape.sort !== 'priority' ? shape.sort : undefined,
   });
+}
+
+/** KV key of the bundle of the non-default shapes. No shape key can equal it. */
+export const EVENTS_BUNDLE_KEY = 'active_events:all';
+/** KV puts of the precompute: the default shape and the bundle. */
+export const EVENTS_PRECOMPUTE_KV_PUTS = 2;
+
+/**
+ * Every non-default precomputed shape in one KV value. An event listed by several
+ * shapes is stored once in `items`; `shapes` maps a shape key to the ids of its
+ * list, in order. The summary counts all active events, so one serves every shape.
+ */
+export interface EventsBundle {
+  generated_at: number;
+  summary: EventsPayload['summary'];
+  items: EventsPayload['items'];
+  shapes: Record<string, number[]>;
+}
+
+/** `payloads` are the shapes of one run (same summary, generated_at and item per event). */
+export function buildEventsBundle(shapes: readonly EventsShape[], payloads: readonly EventsPayload[]): EventsBundle {
+  const items = new Map<number, EventsPayload['items'][number]>();
+  const ids: Record<string, number[]> = {};
+  shapes.forEach((shape, i) => {
+    if (isDefaultShape(shape)) return;
+    for (const item of payloads[i].items) items.set(item.id, item);
+    ids[eventsShapeKey(shape)] = payloads[i].items.map((item) => item.id);
+  });
+  return {
+    generated_at: payloads[0].generated_at,
+    summary: payloads[0].summary,
+    items: [...items.values()],
+    shapes: ids,
+  };
+}
+
+/** The payload of one shape, or null if the bundle does not hold it. */
+export function eventsFromBundle(bundle: EventsBundle, shape: EventsShape): EventsPayload | null {
+  const ids = bundle.shapes?.[eventsShapeKey(shape)];
+  if (!ids) return null;
+  const byId = new Map(bundle.items.map((item) => [item.id, item]));
+  const items = ids.flatMap((id) => byId.get(id) ?? []);
+  return { items, summary: bundle.summary, generated_at: bundle.generated_at };
 }
 
 const PRECOMPUTED_KEYS = new Set(PRECOMPUTED_SHAPES.map(eventsShapeKey));
@@ -243,7 +288,9 @@ export function attachLeadImages<T extends { id: number }>(items: readonly T[], 
 }
 
 export interface EventsPrecomputeResult {
+  /** Shapes covered by the run. */
   shapes: number;
+  /** KV puts that succeeded and failed, out of EVENTS_PRECOMPUTE_KV_PUTS. */
   written: number;
   failed: number;
   /** Set when nothing was attempted. */
@@ -252,9 +299,9 @@ export interface EventsPrecomputeResult {
 
 /**
  * Reads every active event once (1 D1 statement), reads the lead images of all listed events in
- * one more statement (EVENTS_PRECOMPUTE_D1_STATEMENTS in total) and writes each shape to KV
- * (PRECOMPUTED_SHAPES.length puts). `internalUsed` is the run's D1 statements
- * plus KV operations so far; the precompute is skipped if it would pass
+ * one more statement (EVENTS_PRECOMPUTE_D1_STATEMENTS in total) and writes the default shape
+ * and the bundle of the others to KV (EVENTS_PRECOMPUTE_KV_PUTS puts). `internalUsed` is
+ * the run's D1 statements plus KV operations so far; the precompute is skipped if it would pass
  * EVENTS_PRECOMPUTE_INTERNAL_CAP. A D1 error of the stats statement throws (an error of the
  * image statement only leaves the images null); a failed KV put counts as
  * failed and the others still run. The caller wraps this in try/catch.
@@ -270,7 +317,7 @@ export async function precomputeEventsCache(
   onListed?: (eventHashes: string[]) => void
 ): Promise<EventsPrecomputeResult> {
   const shapes = PRECOMPUTED_SHAPES.length;
-  if (internalUsed + EVENTS_PRECOMPUTE_D1_STATEMENTS + shapes > EVENTS_PRECOMPUTE_INTERNAL_CAP) {
+  if (internalUsed + EVENTS_PRECOMPUTE_D1_STATEMENTS + EVENTS_PRECOMPUTE_KV_PUTS > EVENTS_PRECOMPUTE_INTERNAL_CAP) {
     return { shapes, written: 0, failed: 0, skipped: 'budget' };
   }
   const rows = await createDbClient(env).getActiveEventStats();
@@ -279,9 +326,11 @@ export async function precomputeEventsCache(
   const images = await loadLeadImages(env, [...new Set(selected.flatMap((payload) => payload.items.map((item) => item.id)))]);
   const payloads = selected.map((payload) => ({ ...payload, items: attachLeadImages(payload.items, images) }));
   onListed?.([...new Set(payloads.flatMap((payload) => payload.items.map((item) => item.hash)))]);
-  const results = await Promise.allSettled(
-    PRECOMPUTED_SHAPES.map((shape, i) => setCache(eventsShapeKey(shape), payloads[i], env, EVENTS_CACHE_TTL_SECONDS))
-  );
+  // PRECOMPUTED_SHAPES[0] is the default shape.
+  const results = await Promise.allSettled([
+    setCache(eventsShapeKey(PRECOMPUTED_SHAPES[0]), payloads[0], env, EVENTS_CACHE_TTL_SECONDS),
+    setCache(EVENTS_BUNDLE_KEY, buildEventsBundle(PRECOMPUTED_SHAPES, payloads), env, EVENTS_CACHE_TTL_SECONDS),
+  ]);
   const written = results.filter((r) => r.status === 'fulfilled').length;
-  return { shapes, written, failed: shapes - written, skipped: null };
+  return { shapes, written, failed: EVENTS_PRECOMPUTE_KV_PUTS - written, skipped: null };
 }

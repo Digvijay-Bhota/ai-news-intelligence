@@ -43,6 +43,9 @@ import {
   loadLeadImages,
   type EventsPayload,
   type EventsShape,
+  EVENTS_BUNDLE_KEY,
+  eventsFromBundle,
+  type EventsBundle,
 } from './utils/events-cache';
 import { sanitizeArticleImageFields } from './utils/article-image';
 import { decodeArticleTextFields, stripHtml } from './utils/html-entities';
@@ -60,13 +63,14 @@ import { findRelatedEvents } from './utils/related-events';
 
 // The free plan allows 1,000 KV writes a day and every cache miss costs one. The data behind
 // these routes only changes when the hourly pipeline run (or an admin action) writes it, so a
-// TTL of a minute or five rewrites the same value over and over.
+// TTL shorter than that hour rewrites the same value over and over. A page can be up to an
+// hour behind.
 /** Public feed pages: one key per distinct query. */
-const FEED_CACHE_TTL_SECONDS = 600;
+const FEED_CACHE_TTL_SECONDS = 3600;
 /** Article and event detail: one key per id or hash. An event's key is also deleted when its brief is regenerated. */
-const DETAIL_CACHE_TTL_SECONDS = 900;
+const DETAIL_CACHE_TTL_SECONDS = 3600;
 /** Topics and sources: one key each. `last_fetched_at` in the sources list moves once an hour. */
-const LIST_CACHE_TTL_SECONDS = 1800;
+const LIST_CACHE_TTL_SECONDS = 3600;
 
 // ─── Response Helpers ─────────────────────────────────────
 
@@ -187,7 +191,8 @@ async function handleGetEvents(request: Request, env: Env): Promise<Response> {
   });
 
   // Public requests are served from KV only (the hourly pipeline run precomputes
-  // 18 shapes, utils/events-cache.ts); the payload is the same for every visitor.
+  // 18 shapes, utils/events-cache.ts: the default in its own key, the others in one
+  // bundle); the payload is the same for every visitor.
   // A stored value is served however old it is. Any other valid shape is derived
   // in memory from the default shape's value, so no request path reads D1 except
   // the default shape's fallback on a KV miss.
@@ -199,8 +204,9 @@ async function handleGetEvents(request: Request, env: Env): Promise<Response> {
   const isDefault = min_articles === 0 && isDefaultShape(shape);
 
   if (!isDefault && min_articles === 0 && isPrecomputedShape(shape)) {
-    const cached = await getCache<EventsPayload>(eventsShapeKey(shape), env);
-    if (cached !== null) return success(cached);
+    const bundle = await getCache<EventsBundle>(EVENTS_BUNDLE_KEY, env);
+    const cached = bundle && eventsFromBundle(bundle, shape);
+    if (cached) return success(cached);
   }
 
   const base = await getDefaultEventsPayload(env);

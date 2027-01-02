@@ -145,7 +145,7 @@ describe('request-path KV writes fail open', () => {
   });
 
   describe('no request-path put when a fresh value exists', () => {
-    it('topics and sources are written once (1,800 s TTL) and then served from KV', async () => {
+    it('topics and sources are written once (3,600 s TTL) and then served from KV', async () => {
       const cache = createMockKVNamespace();
       const put = vi.spyOn(cache, 'put');
       const { db, state } = listDb();
@@ -156,8 +156,8 @@ describe('request-path KV writes fail open', () => {
 
       expect(put).toHaveBeenCalledTimes(2);
       expect(put.mock.calls.map((c) => [c[0], c[2]])).toEqual([
-        ['topics:', { expirationTtl: 1800 }],
-        ['sources:', { expirationTtl: 1800 }],
+        ['topics:', { expirationTtl: 3600 }],
+        ['sources:', { expirationTtl: 3600 }],
       ]);
       expect(state).toEqual({ topicStatements: 1, sourceStatements: 1 });
     });
@@ -165,7 +165,8 @@ describe('request-path KV writes fail open', () => {
     it('a stored events shape is served with no put and no D1 statement', async () => {
       const cache = createMockKVNamespace();
       const stored = { items: [], summary: { total: 0, developing: 0, active: 0, stale: 0 }, generated_at: 1 };
-      await cache.put(eventsShapeKey({ freshness: 'active' }), JSON.stringify(stored), { expirationTtl: 86400 });
+      const bundle = { ...stored, shapes: { [eventsShapeKey({ freshness: 'active' })]: [] } };
+      await cache.put('active_events:all', JSON.stringify(bundle), { expirationTtl: 86400 });
       const put = vi.spyOn(cache, 'put');
       const { db, state } = eventsDb();
 
