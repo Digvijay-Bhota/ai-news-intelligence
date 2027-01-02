@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
+import Link from './Link';
 import { formatRelativeTime } from '../lib/utils';
 import type { ResolvedStoryImage } from '../lib/storyMedia';
 import { StoryMediaPlate } from './StoryMediaPlate';

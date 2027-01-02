@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
+import Link from './Link';
 import { categoryKey, categoryStyle } from '../lib/categories';
 import { httpsImageUrl, imageLinkHostname, type ResolvedStoryImage } from '../lib/storyMedia';
 

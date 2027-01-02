@@ -4,7 +4,14 @@ import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 // @ts-expect-error -- untyped pool runtime module
 import { env as workerEnv } from 'cloudflare:test-internal';
 import schemaSql from '../../d1/schema.sql?raw';
-import { QUERY_PREFIX, searchEvents } from '../src/utils/search-events';
+import {
+  QUERY_PREFIX,
+  searchEvents,
+  SEARCH_MAX_PER_WINDOW,
+  WORD_MATCH_DAILY_MAX,
+  WORD_MATCH_RATE_ENDPOINT,
+} from '../src/utils/search-events';
+import { route } from '../src/router';
 import type { Env } from '../src/types';
 import { createMockEnv } from './setup';
 
@@ -49,7 +56,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  for (const table of ['article_events', 'events', 'articles_raw']) await DB.prepare(`DELETE FROM ${table}`).run();
+  for (const table of ['article_events', 'events', 'articles_raw', 'rate_limit_logs']) await DB.prepare(`DELETE FROM ${table}`).run();
   await DB.prepare("INSERT OR IGNORE INTO sources (id, name, base_url, source_type) VALUES (1, 'Test', 'https://example.com', 'rss')").run();
   await addStory(1, 'Chip export rules tighten');
   await addStory(2, 'A new phone');
@@ -79,5 +86,29 @@ describe('searchEvents', () => {
   it('treats % and _ as ordinary characters', async () => {
     const outcome = await searchEvents(envWith([]).env, '%%');
     expect(outcome.results).toEqual([]);
+  });
+
+  it('stops the word match at the daily cap but still answers by meaning', async () => {
+    const day = Math.floor(Date.now() / 1000 / 86_400) * 86_400;
+    await DB.prepare(
+      "INSERT INTO rate_limit_logs (identifier, endpoint, window_start, request_count) VALUES ('global', ?1, ?2, ?3)"
+    )
+      .bind(WORD_MATCH_RATE_ENDPOINT, day, WORD_MATCH_DAILY_MAX)
+      .run();
+
+    await expect(searchEvents(envWith([]).env, 'chip')).rejects.toMatchObject({ status: 429 });
+    const outcome = await searchEvents(envWith([{ id: '1', score: 0.9 }]).env, 'chip');
+    expect(outcome.mode).toBe('meaning');
+  });
+
+  it('limits one visitor to fewer searches than other public reads', async () => {
+    const { env } = envWith([{ id: '1', score: 0.9 }]);
+    const search = () =>
+      route(
+        new Request('https://example.com/api/v1/search?q=chip', { headers: { 'CF-Connecting-IP': '203.0.113.9' } }),
+        env
+      );
+    for (let i = 0; i < SEARCH_MAX_PER_WINDOW; i++) expect((await search()).status).toBe(200);
+    expect((await search()).status).toBe(429);
   });
 });

@@ -14,6 +14,10 @@ import type { MatchCandidateEvent } from '../tasks/event-candidates';
 
 /** Seven-day lookback window used to bound hot active-event queries via idx_articles_raw_published_at. */
 const ACTIVE_WINDOW_SECONDS = 7 * 86400;
+/** listArticles counts no further than this: the feed only needs to know whether more follows. */
+const ARTICLE_COUNT_CAP = 1001;
+/** How far back the catch-up query looks first (see findChangedActiveEventIds). */
+const CATCH_UP_WINDOW_SECONDS = 3 * 86400;
 
 /** Scalar subqueries extracting comma-separated topic slugs / source names for a single outer event alias. */
 function eventTopicsSubquery(eventIdExpr: string): string {
@@ -617,8 +621,10 @@ export class DbClient {
     topics?: string[];
     orderBy?: 'published_at' | 'created_at';
     order?: 'ASC' | 'DESC';
+    /** Look only at this many of the newest articles (by id), for text matches. */
+    newest?: number;
   } = {}): Promise<{ articles: ArticleRaw[]; total: number }> {
-    const { limit = 20, offset = 0, source_id, source_names, status, q, topic_slug, topics, orderBy = 'published_at', order = 'DESC' } = options;
+    const { limit = 20, offset = 0, source_id, source_names, status, q, topic_slug, topics, orderBy = 'published_at', order = 'DESC', newest } = options;
 
     const conditions: string[] = [];
     const params: (string | number)[] = [];
@@ -640,9 +646,14 @@ export class DbClient {
       conditions.push(`sources.name IN (${placeholders})`);
     }
 
+    let statusCondition = -1;
     if (status) {
       params.push(status);
-      conditions.push('articles_raw.status = ?' + params.length);
+      statusCondition = conditions.push('articles_raw.status = ?' + params.length) - 1;
+    }
+    if (newest !== undefined) {
+      params.push(newest);
+      conditions.push(`articles_raw.id > (SELECT COALESCE(MAX(id), 0) FROM articles_raw) - ?${params.length}`);
     }
     if (q) {
       params.push(`%${q}%`, `%${q}%`);
@@ -666,17 +677,27 @@ export class DbClient {
       }
     }
 
-    const where = conditions.length > 0 ? 'WHERE ' + conditions.join(' AND ') : '';
+    // A leading + keeps SQLite off the status index.
+    const where = (skipStatusIndex: boolean) =>
+      conditions.length > 0
+        ? 'WHERE ' + conditions.map((c, i) => (skipStatusIndex && i === statusCondition ? '+' + c : c)).join(' AND ')
+        : '';
 
     const countResult = await this.db
-      .prepare(`SELECT COUNT(DISTINCT articles_raw.id) as total FROM articles_raw ${joinClause} ${where}`)
+      .prepare(
+        `SELECT COUNT(*) as total FROM (SELECT DISTINCT articles_raw.id FROM articles_raw ${joinClause} ${where(newest !== undefined)}
+         LIMIT ${ARTICLE_COUNT_CAP})`
+      )
       .bind(...params)
       .first<{ total: number }>();
 
     const articles = await this.db
       .prepare(
-        `SELECT DISTINCT articles_raw.* FROM articles_raw ${joinClause} ${where}
-         ORDER BY articles_raw.${orderBy} ${order}
+        // Nearly every article is processed, so walking published_at newest first stops after a
+        // page; the status index would read and sort all of them. With `newest`, the id range
+        // must drive the query instead, so the sort column is kept off its index too.
+        `SELECT DISTINCT articles_raw.* FROM articles_raw ${joinClause} ${where(status === 'processed')}
+         ORDER BY ${newest !== undefined ? '+' : ''}articles_raw.${orderBy} ${order}
          LIMIT ?${params.length + 1} OFFSET ?${params.length + 2}`
       )
       .bind(...params, limit, offset)
@@ -1660,7 +1681,12 @@ export class DbClient {
   }
 
   // ─── Dedicated Catch-Up Feed (Phase 11C) ─────────────────────
-  private async findChangedActiveEventIds(acknowledgedThrough: number): Promise<number[]> {
+  /**
+   * The 50 active events changed most recently since `acknowledgedThrough`. A visitor who was
+   * away for weeks would make this read every article since, so the last few days are tried
+   * first: 50 events from there are the same 50.
+   */
+  private async findChangedActiveEventIds(acknowledgedThrough: number, nowSeconds: number): Promise<number[]> {
     if (acknowledgedThrough < 0) {
       const allActive = await this.db
         .prepare("SELECT id AS event_id FROM events WHERE status = 'active'")
@@ -1668,6 +1694,15 @@ export class DbClient {
       return (allActive.results ?? []).map(r => r.event_id);
     }
 
+    const recent = nowSeconds - CATCH_UP_WINDOW_SECONDS;
+    if (acknowledgedThrough < recent) {
+      const ids = await this.changedEventIdsSince(recent);
+      if (ids.length === 50) return ids;
+    }
+    return this.changedEventIdsSince(acknowledgedThrough);
+  }
+
+  private async changedEventIdsSince(since: number): Promise<number[]> {
     // EventChangeCursor > ack iff at least one of its 5 constituent timestamps > ack.
     // Because max(S_1..S_5) > ack equals max({S_k : S_k > ack}), taking the top-50
     // event_ids by MAX(ts) DESC, event_id DESC matches catch_up_candidates' LIMIT 50
@@ -1705,7 +1740,7 @@ export class DbClient {
          ORDER BY MAX(ts) DESC, event_id DESC
          LIMIT 50`
       )
-      .bind(acknowledgedThrough)
+      .bind(since)
       .all<{ event_id: number }>();
     return (changedRes.results ?? []).map(r => r.event_id);
   }
@@ -1719,7 +1754,7 @@ export class DbClient {
     const offset = Math.max(options.offset ?? 0, 0);
 
     const user = await this.getOrCreateUser(userId);
-    const changedEventIds = await this.findChangedActiveEventIds(user.acknowledged_through);
+    const changedEventIds = await this.findChangedActiveEventIds(user.acknowledged_through, nowSeconds);
 
     // Short-circuit before user_follows and heavy per-event aggregation when caught up.
     if (changedEventIds.length === 0) {

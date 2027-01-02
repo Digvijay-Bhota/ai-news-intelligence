@@ -1,5 +1,5 @@
 import React from 'react';
-import Link from 'next/link';
+import Link from '../../components/Link';
 import { InfoPage, InfoSection, ExternalLink, listClass } from '../../components/InfoPage';
 import { REPO_URL, ISSUES_URL } from '../../lib/site';
 

@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Feed } from '../../../components/Feed';
 import { fetchTopics } from '../../../lib/api';
 import { FollowButton } from '../../../components/FollowButton';
-import Link from 'next/link';
+import Link from '../../../components/Link';
 
 export default function TopicPage({ params }: { params: Promise<{ slug: string }> }) {
   const [slug, setSlug] = useState<string | null>(null);

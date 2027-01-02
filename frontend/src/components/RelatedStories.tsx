@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from './Link';
 import { SectionLabel } from './Foundations';
 
 interface RelatedEvent {

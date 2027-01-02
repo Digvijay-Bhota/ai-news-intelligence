@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import Link from 'next/link';
+import Link from './Link';
 import { fetchActiveEvents } from '../lib/api';
 import type { EventSummary, GlobalFreshnessSummary } from '../types';
 import { EventCard } from './EventCard';

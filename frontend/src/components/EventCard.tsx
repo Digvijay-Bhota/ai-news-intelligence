@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
+import Link from './Link';
 import type { EventSummary, PersonalizedFeedItem, SinceLastSeenInfo } from '../types';
 import { formatRelativeTime, plural } from '../lib/utils';
 import { eventSummaryImage } from '../lib/storyMedia';

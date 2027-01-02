@@ -1,9 +1,10 @@
 import React from 'react';
 import type { Metadata as NextMetadata } from 'next';
 import { headers } from 'next/headers';
-import Link from 'next/link';
+import Link from '../../../components/Link';
 import { env } from 'cloudflare:workers';
 import { generateHmac } from '../../../utils/hmac';
+import { getVisitorIpHeaders } from '../../../utils/server-ip';
 import { EventDetailResponse } from '../../../types';
 import { ErrorState } from '../../../components/ErrorState';
 import { EmptyState } from '../../../components/EmptyState';
@@ -47,7 +48,7 @@ async function getEvent(hash: string): Promise<EventDetailResponse> {
 
   const backendReq = new Request(`http://backend${fullPath}`, {
     method: 'GET',
-    headers: { 'X-HMAC-Signature': signature, 'X-Nonce': nonce, 'X-Timestamp': String(ts) },
+    headers: { 'X-HMAC-Signature': signature, 'X-Nonce': nonce, 'X-Timestamp': String(ts), ...(await getVisitorIpHeaders()) },
   });
 
   const res = await backend.fetch(backendReq);

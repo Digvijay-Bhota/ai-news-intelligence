@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import Link from 'next/link';
+import Link from '../../components/Link';
 import { fetchTopics } from '../../lib/api';
 import { CATEGORY_STYLES, MAIN_CATEGORIES } from '../../lib/categories';
 import { FollowButton } from '../../components/FollowButton';

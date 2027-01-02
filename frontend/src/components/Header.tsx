@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { usePathname } from 'next/navigation';
-import Link from 'next/link';
+import Link from './Link';
 import { ThemeToggle } from './ThemeToggle';
 
 const navLinks: { name: string; href: string }[] = [

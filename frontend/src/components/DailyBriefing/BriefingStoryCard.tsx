@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
+import Link from '../Link';
 import type { BriefingStory } from '../../lib/dailyBriefing';
 import { formatBriefTimestampUtc, getBriefUpdateNotice } from '../../lib/briefStatus';
 import { formatRelativeTime, plural } from '../../lib/utils';

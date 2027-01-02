@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
+import Link from './Link';
 import type { ClaimAgreementSummary, EventIntelligenceItem } from '../lib/eventIntelligence';
 import { SINGLE_SOURCE_LABEL } from '../lib/storyMedia';
 import { formatRelativeTime, plural } from '../lib/utils';
