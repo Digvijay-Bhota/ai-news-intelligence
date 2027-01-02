@@ -3,7 +3,7 @@ import { route } from '../src/router';
 import { pruneRateLimitLogs, RATE_LIMIT_PRUNE_BATCH } from '../src/utils/rate-limiter';
 import { createMockEnv, createMockKVNamespace, TEST_SECRET } from './setup';
 import { buildSignedRequest } from '../src/utils/hmac';
-import { PRECOMPUTED_SHAPES, eventsShapeKey } from '../src/utils/events-cache';
+import { EVENTS_BUNDLE_KEY, PRECOMPUTED_SHAPES, buildEventsBundle, eventsShapeKey } from '../src/utils/events-cache';
 
 /** D1 stand-in: counts statements, answers rate limits, and serves a fixed events list + summary. */
 function makeDb() {
@@ -85,7 +85,8 @@ describe('GET /api/v1/events KV cache', () => {
     const prepareSpy = vi.spyOn(db, 'prepare');
     const env = createMockEnv({ DB: db, CACHE: cache });
     const payload = { items: [], summary: { total: 0, developing: 0, active: 0, stale: 0 } };
-    for (const shape of PRECOMPUTED_SHAPES) await cache.put(eventsShapeKey(shape), JSON.stringify(payload));
+    await cache.put('active_events:', JSON.stringify(payload));
+    await cache.put(EVENTS_BUNDLE_KEY, JSON.stringify(buildEventsBundle(PRECOMPUTED_SHAPES, PRECOMPUTED_SHAPES.map(() => payload as never))));
     prepareSpy.mockClear();
     const queries = ['', '?sort=recent', '?freshness=active', '?severity=high', '?freshness=stale&sort=coverage'];
     for (const q of queries) {
@@ -137,7 +138,7 @@ describe('GET /api/v1/events KV cache', () => {
     const cache = createMockKVNamespace();
     const old = Math.floor(Date.now() / 1000) - 23 * 3600;
     const payload = await seedDefault(cache, old);
-    await cache.put(eventsShapeKey({ severity: 'high' }), JSON.stringify({ ...payload, items: [payload.items[0]], generated_at: old }));
+    await cache.put(EVENTS_BUNDLE_KEY, JSON.stringify({ generated_at: old, summary: payload.summary, items: [payload.items[0]], shapes: { [eventsShapeKey({ severity: 'high' })]: [1] } }));
     const putSpy = vi.spyOn(cache, 'put');
     const env = createMockEnv({ DB: db, CACHE: cache });
     const def = (await (await get('/api/v1/events', env)).json()) as any;

@@ -140,7 +140,7 @@ describe('lead image of an event (local D1)', () => {
     const counting = { prepare: (sql: string) => { sqls.push(sql); return DB.prepare(sql); }, batch: DB.batch.bind(DB) } as unknown as D1Database;
     const cache = createMockKVNamespace();
     const res = await precomputeEventsCache(createMockEnv({ DB: counting, CACHE: cache }), NOW, 0);
-    expect(res).toEqual({ shapes: 18, written: 18, failed: 0, skipped: null });
+    expect(res).toEqual({ shapes: 18, written: 2, failed: 0, skipped: null });
     expect(sqls).toHaveLength(2);
     const stored = JSON.parse((await cache.get('active_events:')) as string);
     const byId = new Map<number, Record<string, unknown>>(stored.items.map((i: { id: number }) => [i.id, i]));
