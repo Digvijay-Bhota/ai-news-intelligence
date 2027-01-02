@@ -11,6 +11,8 @@ import { ErrorState } from './ErrorState';
 import { EmptyState } from './EmptyState';
 
 const LIMIT = 20;
+/** Phones show this many stories until asked for the rest, which are already loaded. */
+const PHONE_PREVIEW = 8;
 
 interface FeedProps {
   topicsOverride?: string[];
@@ -33,6 +35,7 @@ export function Feed({ topicsOverride, sourceNamesOverride }: FeedProps = {}) {
   const [error, setError] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(true);
   const [offset, setOffset] = useState(0);
+  const [showAll, setShowAll] = useState(false);
 
   const abortControllerRef = useRef<AbortController | null>(null);
 
@@ -168,13 +171,25 @@ export function Feed({ topicsOverride, sourceNamesOverride }: FeedProps = {}) {
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {visibleArticles.map((article) => (
-          <ArticleCard key={article.id} article={article} />
+        {visibleArticles.map((article, index) => (
+          <div key={article.id} className={!showAll && index >= PHONE_PREVIEW ? 'hidden sm:block' : undefined}>
+            <ArticleCard article={article} />
+          </div>
         ))}
       </div>
 
+      {!showAll && visibleArticles.length > PHONE_PREVIEW && (
+        <button
+          type="button"
+          onClick={() => setShowAll(true)}
+          className="mt-6 min-h-[44px] w-full rounded-md border border-border bg-surface font-sans text-xs font-bold uppercase tracking-widest text-charcoal hover:border-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:hidden"
+        >
+          Show {visibleArticles.length - PHONE_PREVIEW} more stories
+        </button>
+      )}
+
       {hasMore ? (
-        <div className="mt-12 flex justify-center">
+        <div className={`mt-12 justify-center ${!showAll && visibleArticles.length > PHONE_PREVIEW ? 'hidden sm:flex' : 'flex'}`}>
           <button
             onClick={loadMore}
             disabled={loadingMore}

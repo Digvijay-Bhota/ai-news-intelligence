@@ -84,6 +84,16 @@ describe('Feed', () => {
     mockSearchParams = new URLSearchParams();
   });
 
+  it('offers the stories held back on phones without another request', async () => {
+    const items = Array.from({ length: 10 }, (_, i) => ({ ...mockArticle, id: i + 1, title: `Story ${i + 1}` }));
+    vi.mocked(api.fetchFeed).mockResolvedValue(feedPage(items));
+    renderWithProvider(<Feed />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Show 2 more stories' }));
+    expect(screen.queryByRole('button', { name: /more stories/ })).not.toBeInTheDocument();
+    expect(api.fetchFeed).toHaveBeenCalledTimes(1);
+  });
+
   it('reloads the first page when the URL filters change', async () => {
     vi.mocked(api.fetchFeed)
       .mockResolvedValueOnce(feedPage([mockArticle]))

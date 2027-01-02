@@ -81,7 +81,7 @@ export function FeedFilters() {
           type="button"
           aria-pressed={!currentCategory}
           onClick={() => updateFilters('category', '')}
-          className={`rounded-full border px-3 py-1 font-sans text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+          className={`min-h-[44px] sm:min-h-0 rounded-full border px-3 py-1 font-sans text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
             !currentCategory
               ? 'border-accent-border bg-accent-soft text-accent'
               : 'border-border bg-surface text-charcoal hover:bg-surface-subtle'
@@ -97,7 +97,7 @@ export function FeedFilters() {
               type="button"
               aria-pressed={active}
               onClick={() => updateFilters('category', active ? '' : cat)}
-              className={`rounded-full border px-3 py-1 font-sans text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+              className={`min-h-[44px] sm:min-h-0 rounded-full border px-3 py-1 font-sans text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 active
                   ? 'border-accent-border bg-accent-soft text-accent'
                   : 'border-border bg-surface text-charcoal hover:bg-surface-subtle'
@@ -168,7 +168,7 @@ export function FeedFilters() {
           <div className="flex items-center">
             <button
               onClick={() => router.push(pathname)}
-              className="text-sm text-accent hover:underline font-medium whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
+              className="min-h-[44px] sm:min-h-0 text-sm text-accent hover:underline font-medium whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
             >
               Clear All
             </button>
