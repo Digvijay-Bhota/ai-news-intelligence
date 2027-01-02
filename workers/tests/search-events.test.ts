@@ -65,7 +65,7 @@ beforeEach(async () => {
 describe('searchEvents', () => {
   it('ranks by meaning and drops weak matches', async () => {
     const { env, run } = envWith([
-      { id: '2', score: 0.7 },
+      { id: '2', score: 0.82 },
       { id: '1', score: 0.9 },
     ]);
     const outcome = await searchEvents(env, 'semiconductors');
@@ -75,6 +75,20 @@ describe('searchEvents', () => {
 
     const weak = await searchEvents(envWith([{ id: '1', score: 0.2 }]).env, 'semiconductors');
     expect(weak).toEqual({ mode: 'keyword', results: [] });
+  });
+
+  it('drops a result far below the best one, but keeps the same score when it is the best', async () => {
+    const strong = await searchEvents(
+      envWith([
+        { id: '1', score: 0.75 },
+        { id: '2', score: 0.62 },
+      ]).env,
+      'semiconductors'
+    );
+    expect(strong.results.map((r) => r.event_hash)).toEqual(['e1']);
+
+    const modest = await searchEvents(envWith([{ id: '2', score: 0.62 }]).env, 'phones');
+    expect(modest.results.map((r) => r.event_hash)).toEqual(['e2']);
   });
 
   it('falls back to words in the title when Vectorize fails', async () => {

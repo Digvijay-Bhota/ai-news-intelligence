@@ -25,8 +25,16 @@ export const WORD_MATCH_RATE_ENDPOINT = 'search:word-match';
 export async function checkWordMatchBudget(env: Env): Promise<void> {
   await checkGlobalRateLimit(WORD_MATCH_RATE_ENDPOINT, 86_400, WORD_MATCH_DAILY_MAX, env);
 }
-/** Cosine score below which a match is not shown. Tune against real results. */
+/**
+ * Cosine score below which a match is not shown. Checked against 976 indexed articles on
+ * 2027-01-02: good matches for one-word searches score as low as 0.6, so raising this hides them.
+ */
 export const SEARCH_MIN_SCORE = 0.6;
+/**
+ * A result more than this far below the best one is dropped. Scores differ a lot between
+ * searches, so a strong best match can trim a loose tail that the fixed floor lets through.
+ */
+export const SEARCH_MAX_DROP = 0.1;
 /** Recommended by the model's authors for short queries (not for the documents). */
 export const QUERY_PREFIX = 'Represent this sentence for searching relevant passages: ';
 const MATCHES = 40;
@@ -76,8 +84,10 @@ async function meaningSearch(env: Env, query: string): Promise<SearchHit[]> {
     const score = scores.get(article_id) ?? 0;
     if (score > (best.get(hit.event_hash)?.score ?? 0)) best.set(hit.event_hash, { hit, score });
   }
-  return [...best.values()]
-    .sort((a, b) => b.score - a.score)
+  const ranked = [...best.values()].sort((a, b) => b.score - a.score);
+  const lowest = (ranked[0]?.score ?? 0) - SEARCH_MAX_DROP;
+  return ranked
+    .filter((entry) => entry.score >= lowest)
     .slice(0, SEARCH_LIMIT)
     .map((entry) => entry.hit);
 }
