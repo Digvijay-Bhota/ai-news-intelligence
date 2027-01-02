@@ -6,7 +6,7 @@ import type { PersonalizedFeedItem } from '../../types';
 import { emptyProfile, isColdStart, rankForYou, recordSignal, type ForYouProfile, type RankedEntry, type SignalKind } from '../../lib/foryouRanking';
 import { clearProfile, loadProfile, saveProfile } from '../../lib/foryouProfile';
 import { SectionLabel, Divider } from '../../components/Foundations';
-import Link from 'next/link';
+import Link from '../../components/Link';
 
 interface FeedData {
   items: PersonalizedFeedItem[];

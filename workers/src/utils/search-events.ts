@@ -14,12 +14,17 @@ export const SEARCH_LIMIT = 10;
 /** Searches per visitor per rate-limit window (a minute), far below the public read default. */
 export const SEARCH_MAX_PER_WINDOW = 10;
 /**
- * Word matches per day, all visitors together. Each can read KEYWORD_SCAN rows, so this
- * keeps them to about 1M of the free plan's 5M D1 rows. Past it, search answers 429 when
- * meaning finds nothing; searches that meaning answers are not affected.
+ * Word matches per day, all visitors together: this search's and the feed's text filter.
+ * Each can read a few thousand rows, so this keeps them to about 2M of the free plan's 5M
+ * D1 rows. Past it, both answer 429; searches that meaning answers are not affected.
  */
 export const WORD_MATCH_DAILY_MAX = 500;
 export const WORD_MATCH_RATE_ENDPOINT = 'search:word-match';
+
+/** Counts one word match against the day's shared budget; throws a 429 once it is spent. */
+export async function checkWordMatchBudget(env: Env): Promise<void> {
+  await checkGlobalRateLimit(WORD_MATCH_RATE_ENDPOINT, 86_400, WORD_MATCH_DAILY_MAX, env);
+}
 /** Cosine score below which a match is not shown. Tune against real results. */
 export const SEARCH_MIN_SCORE = 0.6;
 /** Recommended by the model's authors for short queries (not for the documents). */
@@ -98,6 +103,6 @@ export async function searchEvents(env: Env, query: string): Promise<SearchOutco
   } catch (err) {
     console.error('Meaning search failed:', err instanceof Error ? err.message : 'unknown error');
   }
-  await checkGlobalRateLimit(WORD_MATCH_RATE_ENDPOINT, 86_400, WORD_MATCH_DAILY_MAX, env);
+  await checkWordMatchBudget(env);
   return { mode: 'keyword', results: await keywordSearch(env, query) };
 }

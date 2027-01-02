@@ -20,7 +20,7 @@
  */
 
 import { getEventFreshness } from "./utils/freshness";
-import { searchEvents, SEARCH_MIN_QUERY, SEARCH_MAX_QUERY, SEARCH_MAX_PER_WINDOW } from './utils/search-events';
+import { searchEvents, checkWordMatchBudget, SEARCH_MIN_QUERY, SEARCH_MAX_QUERY, SEARCH_MAX_PER_WINDOW } from './utils/search-events';
 import type {
   Env, ApiResponse, ArticleRaw, FeedItem, EventBrief, EventBriefMetadata,
   EventBriefAttempt, EventBriefAttemptStatus, EventBriefFailureClass, EventBriefRow,
@@ -73,6 +73,10 @@ const FEED_CACHE_TTL_SECONDS = 3600;
 const DETAIL_CACHE_TTL_SECONDS = 3600;
 /** Topics and sources: one key each. `last_fetched_at` in the sources list moves once an hour. */
 const LIST_CACHE_TTL_SECONDS = 3600;
+/** The feed's text filter looks at this many of the newest articles. */
+const FEED_TEXT_SCAN = 2_000;
+/** Per visitor per rate-limit window. The box sends as the visitor types, so above the search page's. */
+const FEED_TEXT_MAX_PER_WINDOW = 20;
 
 // ─── Response Helpers ─────────────────────────────────────
 
@@ -631,25 +635,31 @@ async function handleFeed(request: Request, env: Env): Promise<Response> {
     sourceNames: sourceNames ? sourceNames.join(',') : undefined
   });
 
-  const result = await withCache(
-    cacheKey,
-    async () => {
-      const db = createDbClient(env);
-      const res = await db.listArticles({
-        limit, offset,
-        source_id: sourceId,
-        source_names: sourceNames,
-        q: q ? q.slice(0, 100) : undefined, // Safe truncation
-        topic_slug: topic ? topic.slice(0, 100) : undefined,
-        topics,
-        status: 'processed',
-      });
-      const items = await buildFeedItemsBatch(db, res.articles);
-      return { total: res.total, items };
-    },
-    env,
-    FEED_CACHE_TTL_SECONDS
-  );
+  const load = async () => {
+    const db = createDbClient(env);
+    const res = await db.listArticles({
+      newest: q ? FEED_TEXT_SCAN : undefined,
+      limit, offset,
+      source_id: sourceId,
+      source_names: sourceNames,
+      q: q ? q.slice(0, 100) : undefined, // Safe truncation
+      topic_slug: topic ? topic.slice(0, 100) : undefined,
+      topics,
+      status: 'processed',
+    });
+    const items = await buildFeedItemsBatch(db, res.articles);
+    return { total: res.total, items };
+  };
+
+  // Typed text makes an endless number of cache keys, each a KV write: those answers are not
+  // stored, and count against the day's word-match budget instead.
+  let result: Awaited<ReturnType<typeof load>>;
+  if (q) {
+    await checkWordMatchBudget(env);
+    result = await load();
+  } else {
+    result = await withCache(cacheKey, load, env, FEED_CACHE_TTL_SECONDS);
+  }
 
   return success({
     meta: {
@@ -1365,7 +1375,9 @@ async function routeRequest(request: Request, env: Env): Promise<Response> {
 
     if (path === '/api/v1/feed' && request.method === 'GET') {
       await authenticate(request, env, false);
-      const rateInfo = applyPublicReadRateLimit(request, '/api/v1/feed', env);
+      const rateInfo = url.searchParams.get('q')
+        ? applyPublicReadRateLimit(request, '/api/v1/feed:q', env, FEED_TEXT_MAX_PER_WINDOW)
+        : applyPublicReadRateLimit(request, '/api/v1/feed', env);
       response = await handleFeed(request, env);
       return applyCors(request, response, env, rateLimitHeaders(rateInfo));
     }

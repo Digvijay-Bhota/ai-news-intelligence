@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from '../../components/Link';
 import { fetchSources } from '../../lib/api';
 import { formatRelativeTime } from '../../lib/utils';
 import { InfoPage, InfoSection, ExternalLink } from '../../components/InfoPage';

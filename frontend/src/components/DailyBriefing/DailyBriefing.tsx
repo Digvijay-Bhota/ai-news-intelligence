@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import Link from 'next/link';
+import Link from '../Link';
 import { loadDailyBriefing, MAX_STORIES, MIN_FULL_BRIEFING, type DailyBriefingResult } from '../../lib/dailyBriefing';
 import { plural } from '../../lib/utils';
 import { BriefingStoryCard } from './BriefingStoryCard';

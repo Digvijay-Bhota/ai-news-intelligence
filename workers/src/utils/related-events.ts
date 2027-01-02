@@ -8,12 +8,15 @@
 
 import type { Env } from '../types';
 import { semanticIndexEnabled } from '../tasks/semantic-index';
+import { getCache, setCacheBestEffort } from './cache';
 
 /** Cosine score below which a match is not shown. Tune against real results. */
 export const RELATED_MIN_SCORE = 0.75;
 export const RELATED_LIMIT = 4;
 /** One Vectorize query per seed article. */
 const SEED_ARTICLES = 3;
+/** The free plan's Vectorize queries are counted by the month, so an answer is kept for a day. */
+export const RELATED_CACHE_TTL_SECONDS = 24 * 3600;
 const MATCHES_PER_SEED = 20;
 
 export interface RelatedEvent {
@@ -36,6 +39,10 @@ export async function findRelatedEvents(env: Env, eventHash: string): Promise<Re
 
   const index = env.ARTICLE_INDEX;
   if (!semanticIndexEnabled(env) || !index) return [];
+
+  const cacheKey = `related:v1:${event.id}`;
+  const cached = await getCache<RelatedEvent[]>(cacheKey, env);
+  if (cached) return cached;
 
   const seeds = await db
     .prepare(
@@ -63,7 +70,9 @@ export async function findRelatedEvents(env: Env, eventHash: string): Promise<Re
     console.error('Related stories lookup failed:', err instanceof Error ? err.message : 'unknown error');
     return [];
   }
-  if (scores.size === 0) return [];
+  // An event whose articles are not indexed yet is asked again next time.
+  if ((seeds.results ?? []).length === 0) return [];
+  if (scores.size === 0) return keep([]);
 
   const rows = await db
     .prepare(
@@ -80,8 +89,15 @@ export async function findRelatedEvents(env: Env, eventHash: string): Promise<Re
     const score = scores.get(article_id) ?? 0;
     if (score > (best.get(related.event_hash)?.score ?? 0)) best.set(related.event_hash, { event: related, score });
   }
-  return [...best.values()]
-    .sort((a, b) => b.score - a.score)
-    .slice(0, RELATED_LIMIT)
-    .map((entry) => entry.event);
+  return keep(
+    [...best.values()]
+      .sort((a, b) => b.score - a.score)
+      .slice(0, RELATED_LIMIT)
+      .map((entry) => entry.event)
+  );
+
+  async function keep(related: RelatedEvent[]): Promise<RelatedEvent[]> {
+    await setCacheBestEffort(cacheKey, related, env, RELATED_CACHE_TTL_SECONDS);
+    return related;
+  }
 }

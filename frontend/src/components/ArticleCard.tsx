@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import Link from 'next/link';
+import Link from './Link';
 import type { Article } from '../types';
 import { ExternalLinkIcon, BookmarkIcon, EyeOffIcon } from './icons';
 import { useUserArticles } from '../lib/userArticlesContext';

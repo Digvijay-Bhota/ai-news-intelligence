@@ -1,7 +1,8 @@
 import React from 'react';
-import Link from 'next/link';
+import Link from '../../../components/Link';
 import { env } from 'cloudflare:workers';
 import { generateHmac } from '../../../utils/hmac';
+import { getVisitorIpHeaders } from '../../../utils/server-ip';
 import { FollowButton } from '../../../components/FollowButton';
 import { CopyLinkButton } from '../../../components/CopyLinkButton';
 import type { ArticleDetail } from '../../../types';
@@ -34,7 +35,7 @@ async function getArticle(id: string): Promise<ArticleDetail | null> {
     headers: {
       'X-HMAC-Signature': signature,
       'X-Nonce': nonce,
-      'X-Timestamp': String(ts),
+      'X-Timestamp': String(ts), ...(await getVisitorIpHeaders()),
     },
   });
 

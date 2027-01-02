@@ -1,5 +1,5 @@
 import React from 'react';
-import Link from 'next/link';
+import Link from './Link';
 
 export function EventBadge({ event }: { event: { title: string; hash?: string } }) {
   const badgeContent = (

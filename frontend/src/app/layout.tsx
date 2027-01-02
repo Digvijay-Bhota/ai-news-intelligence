@@ -5,7 +5,7 @@ import { Header } from '../components/Header';
 import { UserArticlesProvider } from '../lib/userArticlesContext';
 import { FollowsProvider } from '../lib/followsContext';
 import { Inter, Lora } from 'next/font/google';
-import Link from 'next/link';
+import Link from '../components/Link';
 import { ISSUES_URL } from '../lib/site';
 import { THEME_INIT_SCRIPT } from '../lib/theme';
 import { ANALYTICS_BEACON_CONFIG, ANALYTICS_SCRIPT_URL } from '../lib/analytics';

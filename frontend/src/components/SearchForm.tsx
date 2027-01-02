@@ -1,7 +1,7 @@
 'use client';
 
 import { FormEvent, useState } from 'react';
-import Link from 'next/link';
+import Link from './Link';
 
 interface SearchHit {
   event_hash: string;
