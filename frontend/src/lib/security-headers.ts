@@ -12,6 +12,7 @@
  * attributes. Images may come only from this site, data: URIs, the exact publisher
  * hosts approved in workers/src/utils/image-hosts.ts (story-card images), and the
  * Google favicon service that SourceChip uses (it redirects to t0-t3.gstatic.com).
+ * The two cloudflareinsights.com hosts are for the visitor counter (lib/analytics.ts).
  * Keep IMAGE_HOSTS in step with image-hosts.ts. `frame-ancestors` is ignored in a
  * report-only policy, so framing is denied with X-Frame-Options instead.
  */
@@ -29,11 +30,11 @@ const IMAGE_HOSTS = [
 
 export const CONTENT_SECURITY_POLICY_REPORT_ONLY = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline'",
+  "script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com",
   "style-src 'self' 'unsafe-inline'",
   `img-src 'self' data: ${IMAGE_HOSTS.map((host) => `https://${host}`).join(' ')}`,
   "font-src 'self'",
-  "connect-src 'self'",
+  "connect-src 'self' https://cloudflareinsights.com",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
