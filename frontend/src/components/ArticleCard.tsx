@@ -58,7 +58,7 @@ export function ArticleCard({ article }: { article: Article }) {
             onClick={handleSaveToggle}
             disabled={isSaving}
             aria-label={isSaved ? 'Unsave article' : 'Save article'}
-            className={`p-1.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent transition-colors ${isSaved ? 'text-accent' : 'text-slate hover:text-charcoal'}`}
+            className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-1.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent transition-colors ${isSaved ? 'text-accent' : 'text-slate hover:text-charcoal'}`}
           >
             <BookmarkIcon className="w-4 h-4" solid={isSaved} />
           </button>
@@ -66,7 +66,7 @@ export function ArticleCard({ article }: { article: Article }) {
             onClick={handleHide}
             disabled={isHiding}
             aria-label="Hide article"
-            className="p-1.5 rounded text-slate hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent transition-colors"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center p-1.5 rounded text-slate hover:text-charcoal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent transition-colors"
           >
             <EyeOffIcon className="w-4 h-4" />
           </button>

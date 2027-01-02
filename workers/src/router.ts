@@ -259,6 +259,16 @@ async function handleGetEvent(_request: Request, env: Env, hash: string): Promis
 
   const now = Math.floor(Date.now() / 1000);
   const db = createDbClient(env);
+  // Independent reads run together: each round trip to D1 adds to the response time.
+  const eventId = eventDetail.event.id;
+  const currentArticleIds = eventDetail.articles.map((a) => a.id);
+  const briefState = eventId
+    ? db
+        .getEventBriefState(eventId, (row) =>
+          parseStoredEventBrief(row.content, briefGroundingArticleIds(row, currentArticleIds))
+        )
+        .catch(() => null)
+    : Promise.resolve(null);
   const items = await buildFeedItemsBatch(db, eventDetail.articles);
 
   // Accumulate unique topics while parsing extracted_entities for articles.
@@ -325,13 +335,10 @@ async function handleGetEvent(_request: Request, env: Env, hash: string): Promis
   let claim_comparison_metadata: ClaimComparisonMetadata | null = null;
   let change_summary: ChangeSummary | null = null;
 
-  if (eventDetail.event.id) {
+  const state = await briefState;
+  if (eventId && state) {
     try {
-      const eventId = eventDetail.event.id;
-      const currentArticleIds = eventDetail.articles.map((a) => a.id);
-      const { latestAttempt, served } = await db.getEventBriefState(eventId, (row) =>
-        parseStoredEventBrief(row.content, briefGroundingArticleIds(row, currentArticleIds))
-      );
+      const { latestAttempt, served } = state;
 
       const currentFingerprint = await computeArticleFingerprint(eventId, eventDetail.articles);
 
@@ -369,10 +376,15 @@ async function handleGetEvent(_request: Request, env: Env, hash: string): Promis
           latest_activity_at: eventDetail.coverage.last_published_at,
         };
 
+        const deltaRead = selectedCompleted.version >= 2
+          ? db.getNarrativeDelta(eventId, selectedCompleted.version).catch(() => null)
+          : Promise.resolve(null);
+        const claimsRead = db.getClaimComparisons(eventId, selectedCompleted.version).catch(() => null);
+
         // Phase 10: Narrative Delta (only for Version >= 2)
         if (selectedCompleted.version >= 2) {
           try {
-            const deltaRow = await db.getNarrativeDelta(eventId, selectedCompleted.version);
+            const deltaRow = await deltaRead;
             if (deltaRow && deltaRow.status === 'completed') {
               narrative_delta = JSON.parse(deltaRow.content) as NarrativeDelta;
               narrative_delta_metadata = {
@@ -400,7 +412,7 @@ async function handleGetEvent(_request: Request, env: Env, hash: string): Promis
 
         // Phase 10: Claim Comparisons
         try {
-          const compRow = await db.getClaimComparisons(eventId, selectedCompleted.version);
+          const compRow = await claimsRead;
           if (compRow && compRow.status === 'completed') {
             claim_comparisons = JSON.parse(compRow.content) as ClaimComparison[];
             claim_comparison_metadata = {

@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from '../Link';
 import type { BriefingStory } from '../../lib/dailyBriefing';
 import { formatBriefTimestampUtc, getBriefUpdateNotice } from '../../lib/briefStatus';
@@ -170,6 +170,10 @@ function StoryMetaRow({ story, lead, position }: { story: BriefingStory; lead: b
 
 export function BriefingStoryCard({ story, lead = false, position }: { story: BriefingStory; lead?: boolean; position: number }) {
   const href = `/events/${story.hash}`;
+  // On phones the shorter cards keep "Why it matters" and hold the rest until asked.
+  const [expanded, setExpanded] = useState(false);
+  const extraClass = lead || expanded ? undefined : 'hidden sm:block';
+  const hasExtra = Boolean(story.change || story.uncertainty || story.entities.length > 0);
   const notice = getBriefUpdateNotice(
     story.latestAttempt,
     story.briefOutdated,
@@ -234,18 +238,33 @@ export function BriefingStoryCard({ story, lead = false, position }: { story: Br
               {story.whyItMatters}
             </StoryField>
           )}
-          {story.change && (
-            <StoryField label={story.change.label} lead={lead}>
-              {story.change.text}
-            </StoryField>
-          )}
-          {story.uncertainty && (
-            <StoryField label="What's uncertain" lead={lead} variant="muted">
-              {story.uncertainty}
-            </StoryField>
-          )}
-          <EntitiesList entities={story.entities} />
+          <div className={extraClass}>
+            <div className="space-y-3.5">
+              {story.change && (
+                <StoryField label={story.change.label} lead={lead}>
+                  {story.change.text}
+                </StoryField>
+              )}
+              {story.uncertainty && (
+                <StoryField label="What's uncertain" lead={lead} variant="muted">
+                  {story.uncertainty}
+                </StoryField>
+              )}
+              <EntitiesList entities={story.entities} />
+            </div>
+          </div>
         </dl>
+      )}
+
+      {!lead && !expanded && hasExtra && (
+        <button
+          type="button"
+          onClick={() => setExpanded(true)}
+          aria-label={`More context for: ${story.title}`}
+          className="inline-flex min-h-[44px] items-center self-start rounded font-sans text-xs font-bold uppercase tracking-widest text-slate hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:hidden"
+        >
+          More context
+        </button>
       )}
 
       {notice && <BriefNotice story={story} />}
